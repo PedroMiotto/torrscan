@@ -75,7 +75,18 @@ def test_text_output_safe(tmp_path: Path, capsys) -> None:
     assert "filme.mkv" in out
     assert info_hash in out
     assert "SEGURO" in out
+    assert "modo strict-offline" in out
     assert "Nenhum achado suspeito." in out
+
+
+def test_strict_offline_flag_remains_compatible(tmp_path: Path, capsys) -> None:
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    code = main([str(path), "--strict-offline"])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "modo strict-offline" in out
 
 
 def test_text_output_high_risk(tmp_path: Path, capsys) -> None:
@@ -137,7 +148,9 @@ def test_json_output_high_risk(tmp_path: Path, capsys) -> None:
     assert payload["ok"] is True
     assert payload["risk_level"] == "ALTO_RISCO"
     assert payload["score"] == 55
-    assert [finding["rule_id"] for finding in payload["findings"]] == ["EXECUTABLE_FILE"]
+    assert [finding["rule_id"] for finding in payload["findings"]] == [
+        "EXECUTABLE_FILE"
+    ]
     assert payload["findings"][0]["path"] == "setup.exe"
 
 

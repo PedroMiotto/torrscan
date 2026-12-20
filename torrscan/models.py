@@ -64,7 +64,7 @@ class TorrentMeta:
 
     @property
     def file_count(self) -> int:
-        return len(self.files)
+        return len(self.files) if self.is_multi_file else 1
 
     @property
     def is_multi_file(self) -> bool:

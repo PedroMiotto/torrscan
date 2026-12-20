@@ -52,6 +52,7 @@ def test_parse_single_file_bytes() -> None:
     assert meta.total_size == 123
     assert meta.files == ()
     assert not meta.is_multi_file
+    assert meta.file_count == 1
     assert meta.info_hash == hashlib.sha1(bencodepy.encode(info)).hexdigest()
     assert meta.info_hash_v2 is None
     assert meta.meta_version == 1

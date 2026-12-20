@@ -34,7 +34,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = _ArgumentParser(
         prog="torrscan",
         description=(
-            "Análise estática e offline de arquivos .torrent "
+            "Análise estática e strict-offline por padrão de arquivos .torrent "
             "(consulta VirusTotal apenas com --vt)."
         ),
     )
@@ -65,7 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--strict-offline",
         action="store_true",
         dest="strict_offline",
-        help="garante execução sem acesso à rede (incompatível com --vt)",
+        help="mantido por compatibilidade; strict-offline já é o padrão",
     )
     parser.add_argument(
         "--version",
@@ -83,6 +83,12 @@ def _system_exit_code(exc: SystemExit) -> int:
     return int(ERROR_EXIT_CODE)
 
 
+def _execution_mode(args: argparse.Namespace) -> str:
+    if args.vt:
+        return "vt"
+    return "strict-offline"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     try:
@@ -90,10 +96,12 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return _system_exit_code(exc)
 
+    mode = _execution_mode(args)
+
     try:
         meta = parse_torrent_file(args.path, max_size=args.max_bytes)
         report = scan_meta(meta, torrent_path=args.path)
-        if args.vt and not args.strict_offline:
+        if args.vt:
             vt_findings, intel_report = query_virustotal(meta)
             report = report_from_findings(
                 [*report.findings, *vt_findings],
@@ -119,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json_output:
         write_json(report)
     else:
-        render_report(report)
+        render_report(report, mode=mode)
 
     return int(report.exit_code)
 
