@@ -100,6 +100,40 @@ class Finding:
 
 
 @dataclass(frozen=True, slots=True)
+class VTLookupResult:
+    """Resultado de uma consulta opcional de hash no VirusTotal."""
+
+    query_hash: str
+    hash_kind: str
+    status: str
+    cached: bool = False
+    malicious: int = 0
+    suspicious: int = 0
+    undetected: int = 0
+    harmless: int = 0
+    timeout: int = 0
+    message: str | None = None
+
+    @property
+    def total(self) -> int:
+        return self.malicious + self.suspicious + self.undetected + self.harmless + self.timeout
+
+    @property
+    def detection_ratio(self) -> str:
+        return f"{self.malicious + self.suspicious}/{self.total}"
+
+
+@dataclass(frozen=True, slots=True)
+class IntelReport:
+    """Resumo de inteligência externa opcional (VirusTotal)."""
+
+    vt_enabled: bool = False
+    vt_status: str = "disabled"
+    lookups: tuple[VTLookupResult, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class ScanReport:
     """Resultado agregado de uma varredura de torrent."""
 
@@ -110,6 +144,7 @@ class ScanReport:
     score: int = 0
     exit_code: ExitCode = 0
     error: str | None = None
+    intel: IntelReport | None = None
 
     def __post_init__(self) -> None:
         if not 0 <= self.score <= 100:

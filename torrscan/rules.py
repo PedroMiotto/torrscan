@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from torrscan.intel import audit_trackers
 from torrscan.models import (
     Finding,
+    IntelReport,
     RiskLevel,
     ScanReport,
     TorrentMeta,
@@ -77,15 +79,30 @@ def scan_meta(meta: TorrentMeta, *, torrent_path: str = "<memory>") -> ScanRepor
             )
         )
 
-    score = min(100, sum(finding.score for finding in findings))
-    risk_level = _risk_level(score, findings)
+    findings.extend(audit_trackers(meta.announce_urls))
+
+    return report_from_findings(findings, meta, torrent_path=torrent_path)
+
+
+def report_from_findings(
+    findings: list[Finding] | tuple[Finding, ...],
+    meta: TorrentMeta,
+    *,
+    torrent_path: str = "<memory>",
+    intel: IntelReport | None = None,
+) -> ScanReport:
+    """Consolida achados em um ScanReport com score, risco e exit code."""
+    materialized = list(findings)
+    score = min(100, sum(finding.score for finding in materialized))
+    risk_level = _risk_level(score, materialized)
     return ScanReport(
         torrent_path=torrent_path,
         meta=meta,
-        findings=tuple(findings),
+        findings=tuple(materialized),
         risk_level=risk_level,
         score=score,
         exit_code=exit_code_for(risk_level),
+        intel=intel,
     )
 
 

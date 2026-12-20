@@ -13,7 +13,7 @@ from rich.table import Table
 from rich.text import Text
 
 from torrscan import __version__
-from torrscan.models import Finding, ScanReport, TorrentMeta
+from torrscan.models import Finding, IntelReport, ScanReport, TorrentMeta
 
 RISK_BADGE_STYLES: dict[str, str] = {
     "SEGURO": "bold black on green",
@@ -71,13 +71,15 @@ def render_report(report: ScanReport, *, console: Console | None = None) -> None
 
     _render_header(report.meta, output)
     _render_risk_line(report, output)
+    if report.intel is not None:
+        _render_intel(report.intel, output)
     _render_findings(report.findings, output)
 
 
 def report_to_dict(report: ScanReport) -> dict[str, object]:
     """Converte o relatório para uma estrutura JSON determinística."""
     is_error = report.error is not None
-    return {
+    payload: dict[str, object] = {
         "tool": "torrscan",
         "version": __version__,
         "ok": not is_error,
@@ -95,6 +97,9 @@ def report_to_dict(report: ScanReport) -> dict[str, object]:
             [] if is_error else [_finding_to_dict(finding) for finding in report.findings]
         ),
     }
+    if not is_error and report.intel is not None:
+        payload["intel"] = _intel_to_dict(report.intel)
+    return payload
 
 
 def report_to_json(report: ScanReport) -> str:
@@ -148,6 +153,29 @@ def _finding_to_dict(finding: Finding) -> dict[str, object]:
     }
 
 
+def _intel_to_dict(intel: IntelReport) -> dict[str, object]:
+    return {
+        "vt_enabled": intel.vt_enabled,
+        "vt_status": intel.vt_status,
+        "lookups": [
+            {
+                "hash": lookup.query_hash,
+                "hash_kind": lookup.hash_kind,
+                "status": lookup.status,
+                "malicious": lookup.malicious,
+                "suspicious": lookup.suspicious,
+                "undetected": lookup.undetected,
+                "harmless": lookup.harmless,
+                "timeout": lookup.timeout,
+                "detection_ratio": lookup.detection_ratio,
+                "message": lookup.message,
+            }
+            for lookup in intel.lookups
+        ],
+        "warnings": list(intel.warnings),
+    }
+
+
 def _render_header(meta: TorrentMeta, console: Console) -> None:
     grid = Table.grid(padding=(0, 1))
     grid.add_column(style="bold cyan", no_wrap=True)
@@ -190,6 +218,28 @@ def _render_risk_line(report: ScanReport, console: Console) -> None:
             Text(f"exit {report.exit_code}", style="dim"),
         )
     )
+
+
+def _render_intel(intel: IntelReport, console: Console) -> None:
+    console.print(
+        Text.assemble(
+            Text("VirusTotal: ", style="bold cyan"),
+            Text(intel.vt_status),
+        )
+    )
+    for lookup in intel.lookups:
+        short_hash = f"{lookup.hash_kind} {lookup.query_hash[:12]}..."
+        if lookup.status == "found":
+            detail = (
+                f"{short_hash} {lookup.status} "
+                f"maliciosos={lookup.malicious} suspeitos={lookup.suspicious} "
+                f"ratio={lookup.detection_ratio}"
+            )
+        else:
+            detail = f"{short_hash} {lookup.status}"
+        console.print(Text(f"  {detail}"))
+    for warning in intel.warnings:
+        console.print(Text(f"  aviso: {warning}", style="yellow"))
 
 
 def _render_findings(findings: tuple[Finding, ...], console: Console) -> None:

@@ -7,10 +7,11 @@ import sys
 from typing import NoReturn
 
 from torrscan import DEFAULT_MAX_SIZE, __version__
+from torrscan.intel import query_virustotal
 from torrscan.models import ERROR_EXIT_CODE, ScanReport
 from torrscan.parser import TorrentParseError, parse_torrent_file
 from torrscan.reporter import render_report, write_json
-from torrscan.rules import scan_meta
+from torrscan.rules import report_from_findings, scan_meta
 
 
 class _ArgumentParser(argparse.ArgumentParser):
@@ -32,7 +33,10 @@ def _positive_int(value: str) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = _ArgumentParser(
         prog="torrscan",
-        description="Análise estática e offline de arquivos .torrent.",
+        description=(
+            "Análise estática e offline de arquivos .torrent "
+            "(consulta VirusTotal apenas com --vt)."
+        ),
     )
     parser.add_argument("path", help="caminho do arquivo .torrent")
     parser.add_argument(
@@ -47,6 +51,21 @@ def build_parser() -> argparse.ArgumentParser:
         default=DEFAULT_MAX_SIZE,
         metavar="N",
         help=f"tamanho máximo do .torrent em bytes (padrão: {DEFAULT_MAX_SIZE})",
+    )
+    network_group = parser.add_mutually_exclusive_group()
+    network_group.add_argument(
+        "--vt",
+        action="store_true",
+        help=(
+            "consulta opcional de reputação no VirusTotal usando apenas os hashes "
+            "(requer VT_API_KEY; implica acesso à rede)"
+        ),
+    )
+    network_group.add_argument(
+        "--strict-offline",
+        action="store_true",
+        dest="strict_offline",
+        help="garante execução sem acesso à rede (incompatível com --vt)",
     )
     parser.add_argument(
         "--version",
@@ -74,6 +93,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         meta = parse_torrent_file(args.path, max_size=args.max_bytes)
         report = scan_meta(meta, torrent_path=args.path)
+        if args.vt and not args.strict_offline:
+            vt_findings, intel_report = query_virustotal(meta)
+            report = report_from_findings(
+                [*report.findings, *vt_findings],
+                meta,
+                torrent_path=args.path,
+                intel=intel_report,
+            )
     except (TorrentParseError, OSError, ValueError) as exc:
         report = ScanReport(
             torrent_path=args.path,
