@@ -135,6 +135,43 @@ def test_tracker_audit_public_https_and_udp_clean() -> None:
     assert findings == ()
 
 
+def test_tracker_audit_http_attenuated_when_https_alternative() -> None:
+    findings = audit_trackers(
+        [
+            "http://tracker.example.org/announce",
+            "https://tracker.example.org/announce",
+        ]
+    )
+
+    http_finding = next(
+        finding for finding in findings if finding.code == "TRACKER_INSECURE_HTTP"
+    )
+    assert http_finding.risk_level == "ATENÇÃO"
+    assert http_finding.score == 5
+
+
+def test_mixed_trackers_official_iso_stays_attention() -> None:
+    meta = TorrentMeta(
+        name="ubuntu.iso",
+        info_hash="a" * 40,
+        total_size=1,
+        piece_length=0,
+        announce_urls=(
+            "http://a.example/announce",
+            "https://a.example/announce",
+            "http://b.example/announce",
+            "https://b.example/announce",
+        ),
+    )
+
+    report = scan_meta(meta)
+
+    assert report.risk_level == "ATENÇÃO"
+    assert report.exit_code == 1
+    assert report.score == 25
+    assert all(finding.risk_level == "ATENÇÃO" for finding in report.findings)
+
+
 def test_tracker_audit_invalid_scheme_and_url() -> None:
     findings = audit_trackers(
         [

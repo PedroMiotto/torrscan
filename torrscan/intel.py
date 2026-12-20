@@ -23,6 +23,8 @@ from torrscan.models import (
 
 ALLOWED_TRACKER_SCHEMES = frozenset({"http", "https", "udp"})
 
+TRACKER_INSECURE_HTTP_ATTENUATED_SCORE = 5
+
 TRACKER_RULES: dict[str, tuple[RiskLevel, int]] = {
     "TRACKER_INSECURE_HTTP": ("ATENÇÃO", 15),
     "TRACKER_IP_LITERAL": ("ATENÇÃO", 10),
@@ -49,7 +51,14 @@ def audit_trackers(urls: Iterable[str]) -> tuple[Finding, ...]:
     findings: list[Finding] = []
     seen: dict[str, str] = {}
 
-    for raw_url in urls:
+    materialized = tuple(urls)
+    secure_alternative = any(
+        _tracker_scheme(url) == "https"
+        for url in materialized
+        if isinstance(url, str)
+    )
+
+    for raw_url in materialized:
         if not isinstance(raw_url, str):
             continue
         url = raw_url.strip()
@@ -89,11 +98,17 @@ def audit_trackers(urls: Iterable[str]) -> tuple[Finding, ...]:
             continue
 
         if scheme == "http":
+            score = (
+                TRACKER_INSECURE_HTTP_ATTENUATED_SCORE
+                if secure_alternative
+                else TRACKER_RULES["TRACKER_INSECURE_HTTP"][1]
+            )
             findings.append(
                 _tracker_finding(
                     "TRACKER_INSECURE_HTTP",
                     f"tracker usa HTTP sem TLS: {url}",
                     {"url": url, "scheme": scheme, "host": host},
+                    score=score,
                 )
             )
 
@@ -128,16 +143,29 @@ def audit_trackers(urls: Iterable[str]) -> tuple[Finding, ...]:
     return tuple(findings)
 
 
-def _tracker_finding(code: str, message: str, details: dict[str, object]) -> Finding:
-    risk_level, score = TRACKER_RULES[code]
+def _tracker_finding(
+    code: str,
+    message: str,
+    details: dict[str, object],
+    *,
+    score: int | None = None,
+) -> Finding:
+    risk_level, default_score = TRACKER_RULES[code]
     return Finding(
         code=code,
         message=message,
         risk_level=risk_level,
-        score=score,
+        score=default_score if score is None else score,
         file_path=None,
         details=details,
     )
+
+
+def _tracker_scheme(url: str) -> str:
+    try:
+        return urlsplit(url.strip()).scheme.lower()
+    except ValueError:
+        return ""
 
 
 def _host_findings(url: str, host: str) -> list[Finding]:

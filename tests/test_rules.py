@@ -104,9 +104,26 @@ def test_disk_image_alone_is_attention() -> None:
     report = scan_meta(_single("disco.iso"))
 
     assert [finding.code for finding in report.findings] == ["DISK_IMAGE"]
+    assert report.score == 15
+    assert report.risk_level == "ATENÇÃO"
+    assert report.exit_code == 1
+
+
+def test_disk_image_in_multi_file_keeps_base_score() -> None:
+    report = scan_meta(_files("disco.iso", "leia-me.txt"))
+
+    assert [finding.code for finding in report.findings] == ["DISK_IMAGE"]
     assert report.score == 30
     assert report.risk_level == "ATENÇÃO"
     assert report.exit_code == 1
+
+
+def test_disk_image_with_embedded_executable_keeps_base_score() -> None:
+    report = scan_meta(_files("disco.iso", "setup.exe"))
+
+    disk = next(finding for finding in report.findings if finding.code == "DISK_IMAGE")
+    assert disk.score == 30
+    assert report.risk_level == "ALTO_RISCO"
 
 
 def test_trailing_dot_still_detects_dangerous_extension() -> None:

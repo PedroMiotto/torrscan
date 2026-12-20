@@ -38,6 +38,7 @@ BIDI_CONTROLS = frozenset(
 
 EXECUTABLE_SCORE = 55
 DISK_IMAGE_SCORE = 30
+DISK_IMAGE_SINGLE_SCORE = 15
 DOUBLE_EXTENSION_SCORE = 35
 RTLO_SCORE = 60
 BIDI_SCORE = 50
@@ -51,9 +52,19 @@ def scan_meta(meta: TorrentMeta, *, torrent_path: str = "<memory>") -> ScanRepor
     """Executa as regras estáticas sobre os metadados e devolve o relatório."""
     paths = [entry.path for entry in meta.files] if meta.files else [meta.name]
 
+    single_file = not meta.is_multi_file
+    has_embedded_executables = any(
+        _extension(path) in EXECUTABLE_EXTENSIONS | SCRIPT_EXTENSIONS for path in paths
+    )
+    disk_image_score = (
+        DISK_IMAGE_SINGLE_SCORE
+        if single_file and not has_embedded_executables
+        else DISK_IMAGE_SCORE
+    )
+
     findings: list[Finding] = []
     for path in paths:
-        findings.extend(_findings_for_path(path))
+        findings.extend(_findings_for_path(path, disk_image_score=disk_image_score))
 
     media_paths = [path for path in paths if _extension(path) in MEDIA_EXTENSIONS]
     executable_paths = [
@@ -106,7 +117,11 @@ def report_from_findings(
     )
 
 
-def _findings_for_path(path: str) -> list[Finding]:
+def _findings_for_path(
+    path: str,
+    *,
+    disk_image_score: int = DISK_IMAGE_SCORE,
+) -> list[Finding]:
     findings: list[Finding] = []
     base = _basename(path)
     clean = base.rstrip(" .")
@@ -140,7 +155,7 @@ def _findings_for_path(path: str) -> list[Finding]:
                 code="DISK_IMAGE",
                 message=f"imagem de disco: {extension}",
                 risk_level="ATENÇÃO",
-                score=DISK_IMAGE_SCORE,
+                score=disk_image_score,
                 file_path=path,
                 details={"extension": extension},
             )
