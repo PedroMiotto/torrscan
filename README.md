@@ -1,22 +1,30 @@
 # torrscan
 
 Analisador de segurança estático e offline para arquivos `.torrent`, com
-auditoria de trackers e consulta opcional ao VirusTotal (apenas hashes).
+auditoria de trackers, TUI interativa opcional e consulta opcional ao
+VirusTotal (apenas hashes).
 
 ## Instalação
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+.\.venv\Scripts\python.exe -m pip install -e ".[tui]"
 ```
+
+O extra `tui` instala o `textual`. Para desenvolvimento (testes e lint), use
+`pip install -e ".[tui,dev]"`. A TUI é opcional: sem `textual` o CLI continua
+funcionando normalmente.
 
 ## Uso
 
 Com o ambiente virtual ativado:
 
 ```powershell
-torrscan .\arquivo.torrent
+torrscan                          # abre a TUI por padrão (seletor de .torrent)
+torrscan .\arquivo.torrent        # análise direta no CLI
 torrscan .\arquivo.torrent --json
+torrscan --tui .\pasta            # abre a TUI já na pasta informada
+torrscan .\arquivo.torrent --cli  # força o modo CLI clássico
 ```
 
 Sem ativar o `.venv` (por exemplo, em uma aba nova do PowerShell), use o
@@ -28,12 +36,39 @@ executável diretamente:
 .\.venv\Scripts\torrscan.exe .\arquivo.torrent --strict-offline
 ```
 
+`torrscan` sem caminho abre a TUI por padrão quando há terminal interativo
+(TTY) e `textual` instalado. Informar um caminho executa a análise direta no
+CLI, a menos que `--tui` seja usado. `--cli`/`--no-tui` força o CLI clássico e
+`--json` sempre usa o CLI, nunca a TUI.
+
+### Atalhos da TUI
+
+- Seletor de arquivos: `r` atualiza, `d` abre Downloads, `c` volta à pasta
+  atual, `/` foca a busca, `Esc` sai da busca, `Enter` seleciona e `q` sai.
+- Resultado: `Esc`/`b` volta ao seletor, `r` re-escaneia e `q` sai propagando o
+  exit code da análise (`0`-`3`).
+
+### Fallbacks
+
+- Sem TTY (entrada/saída redirecionadas ou não interativas): se um caminho foi
+  informado, o torrscan avisa e cai automaticamente na análise CLI; sem caminho,
+  retorna erro de uso com exit code `3`.
+- Sem o pacote `textual` instalado: mesmo comportamento de fallback para o CLI;
+  com `--tui` e sem caminho, retorna erro de uso com exit code `3`.
+- `--json` ignora `--tui` e mantém a saída JSON determinística.
+
 ### Modos
 
-- `offline` (padrão): apenas análise local, sem acesso à rede.
-- `strict-offline`: garante execução sem rede e é incompatível com `--vt`.
+- `strict-offline` (padrão): apenas análise local, sem acesso à rede. A flag
+  `--strict-offline` é mantida por compatibilidade e é incompatível com `--vt`.
 - `vt`: consulta opcional ao VirusTotal usando somente os hashes do torrent
-  (requer `VT_API_KEY`).
+  (requer `VT_API_KEY`; implica acesso à rede).
+
+### Saída JSON
+
+`--json` emite um relatório determinístico, ordenado e ASCII-safe, com o
+caminho completo dos arquivos (sem truncamento visual do Rich), `version`,
+`ok`, `risk_level`/`exit_code` e `findings`. Use-o para automação.
 
 ### Códigos de saída
 

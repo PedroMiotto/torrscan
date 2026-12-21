@@ -1,14 +1,27 @@
-# HANDOFF — torrscan (MVP)
+# HANDOFF — torrscan (v0.3.0)
 
 ## Estado atual
 
-MVP concluído e validado localmente: **68 testes passando** e `ruff check .` limpo.
+Release **v0.3.0** publicado com a TUI interativa integrada e a TUI como
+comportamento padrão ao executar `torrscan` sem caminho. Validação local:
+`ruff check .` limpo e `pytest -q` com **130 testes passando**.
 
 - `torrscan/parser.py`: leitura segura de `.torrent` (limite configurável, leitura limitada a `max_size + 1`), validação estrita de bencode, extração de metadados, `info_hash` v1/v2, híbrido/BEP 52 e sinalização de caminhos suspeitos (`..`, drive letters, absolutos/UNC).
 - `torrscan/rules.py`: triagem estática determinística (executáveis, scripts, imagens de disco, extensão dupla, RTLO, controles bidi, sufixos `.`/espaço e contexto mídia + executável/script), score 0–100 e risco `SEGURO`/`ATENÇÃO`/`ALTO_RISCO`.
 - `torrscan/reporter.py`: saída rich compacta (80–100 colunas), badge de risco, tabela com caminhos truncados e saída `--json` ordenada/ASCII-safe. Texto rich é imune a markup vindo do torrent.
-- `torrscan/cli.py`: `torrscan arquivo.torrent` com `--json`, `--max-bytes` e `--version`; 100% offline; exit codes `0/1/2/3`.
-- `tests/`: parser, regras, CLI e reporter, incluindo caminhos Windows (UNC/drive), arquivo inexistente, diretório, bencode corrompido, limites de tamanho, markup e consistência texto × JSON.
+- `torrscan/cli.py`: análise estática e strict-offline por padrão, `--json`, `--max-bytes`, `--vt` (opcional, apenas hashes), `--strict-offline` (compatibilidade), `--tui`, `--cli`/`--no-tui`, `--version`; exit codes `0/1/2/3`.
+- `torrscan/tui/`: `SelectorScreen`, `ResultScreen`, `TorrscanApp` e tema em `styles/main.tcss`; espelha o reporter do CLI e propaga o exit code real da análise.
+- `tests/`: parser, regras, CLI, reporter e TUI, incluindo fallbacks sem TTY/textual, caminhos Windows (UNC/drive), arquivo inexistente, diretório, bencode corrompido, limites de tamanho, markup e consistência texto × JSON.
+
+## Entrega v0.3.0
+
+- Merge do **PR #2** (`07ede9e`, branch `feat/v0.3-tui`) na `main`, com TUI interativa, extra opcional `tui` (`textual>=0.80`), flag `--tui` e reporter alinhado.
+- Tag/release **`v0.3.0`** criada em `07ede9e` (`feat: release v0.3.0 with interactive TUI and aligned reporter`).
+- Ajuste posterior no **PR #3** (`99c6dea`, commit `ad53742`): `torrscan` sem caminho passa a abrir a TUI por padrão; com caminho, a análise CLI continua padrão; `--json` nunca abre a TUI; `--cli`/`--no-tui` forçam o CLI clássico.
+- Fallbacks seguros: sem TTY ou sem `textual`, com caminho informado o CLI assume a análise com aviso; sem caminho, retorna erro de uso (exit code `3`).
+- Atalhos: seletor (`r`, `d`, `c`, `/`, `Esc`, `Enter`, `q`) e resultado (`Esc`/`b`, `r`, `q`).
+- `pyproject.toml` e `torrscan.__version__` alinhados em `0.3.0`.
+- Validação: `ruff check .` limpo e `pytest -q` → `130 passed`.
 
 ## Achados da auditoria corrigidos
 
@@ -22,21 +35,19 @@ MVP concluído e validado localmente: **68 testes passando** e `ruff check .` li
 
 - Análise apenas estática dos metadados; não valida conteúdo, `pieces`, assinaturas ou reputação.
 - O layout rich trunca visualmente caminhos longos (o JSON preserva o caminho completo).
+- A TUI requer terminal interativo (TTY) e o extra `tui` (`textual`); fora disso há fallback para o CLI.
 - Sem cache, configuração persistente ou internacionalização.
 
-## Próximos passos — Fase 3 (`--vt` opcional)
+## Próximos passos
 
-1. Adicionar flag `--vt` desativada por padrão, mantendo o modo padrão 100% offline e sem importar cliente HTTP no fluxo normal.
-2. Ler credencial apenas de variável de ambiente (`VT_API_KEY`), nunca de argumento/URL/log.
-3. Consultar apenas por hash (`info_hash` v1/v2), sem upload do `.torrent`; aplicar timeout, limite de taxa/retry e cache local opcional.
-4. Mapear detections em `Finding` adicionais (ex.: `VT_DETECTION`) sem apagar achados locais; definir política de score/risco e de falha de rede (não alterar exit code de risco, ou registrar `warnings`).
-5. Testar com HTTP mockado: sucesso, 404 sem detecções, 429/timeout, chave ausente e garantia de zero chamadas de rede sem `--vt`.
-6. Atualizar `--help` e este HANDOFF ao finalizar a fase.
+1. Manter a paridade entre `ResultScreen` e o reporter do CLI ao adicionar novos achados.
+2. Avaliar cache local opcional para consultas `--vt` e testes de timeout/429 já cobertos por mocks.
+3. Atualizar `--help`, README e este HANDOFF a cada release.
 
 ## Comandos
 
 ```powershell
-pip install -e .
-pytest
+pip install -e ".[tui,dev]"
+pytest -q
 ruff check .
 ```
