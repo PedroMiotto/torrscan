@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 from typing import NoReturn
 
 from torrscan import DEFAULT_MAX_SIZE, __version__
@@ -38,12 +39,24 @@ def build_parser() -> argparse.ArgumentParser:
             "(consulta VirusTotal apenas com --vt)."
         ),
     )
-    parser.add_argument("path", help="caminho do arquivo .torrent")
+    parser.add_argument(
+        "path",
+        nargs="?",
+        help="caminho do arquivo .torrent",
+    )
     parser.add_argument(
         "--json",
         action="store_true",
         dest="json_output",
         help="emite o relatório em JSON determinístico",
+    )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help=(
+            "abre a interface interativa para escolher um .torrent "
+            "(requer extra 'tui' e terminal interativo)"
+        ),
     )
     parser.add_argument(
         "--max-bytes",
@@ -89,6 +102,36 @@ def _execution_mode(args: argparse.Namespace) -> str:
     return "strict-offline"
 
 
+def _is_interactive_tty() -> bool:
+    stdin_tty = getattr(sys.stdin, "isatty", lambda: False)()
+    stdout_tty = getattr(sys.stdout, "isatty", lambda: False)()
+    return bool(stdin_tty and stdout_tty)
+
+
+def _launch_tui(start_dir: Path | None) -> Path | None:
+    if not _is_interactive_tty():
+        raise RuntimeError(
+            "TUI indisponível: requer um terminal interativo (TTY)."
+        )
+    try:
+        from torrscan.tui import run_tui
+    except ImportError as exc:
+        raise RuntimeError(
+            "TUI indisponível: pacote 'textual' não instalado "
+            "(instale com: pip install 'torrscan[tui]')."
+        ) from exc
+    return run_tui(start_dir)
+
+
+def _missing_path_error(parser: argparse.ArgumentParser) -> int:
+    parser.print_usage(sys.stderr)
+    print(
+        f"{parser.prog}: erro: é obrigatório informar um caminho .torrent",
+        file=sys.stderr,
+    )
+    return int(ERROR_EXIT_CODE)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     try:
@@ -96,29 +139,55 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return _system_exit_code(exc)
 
-    mode = _execution_mode(args)
+    if args.path is None and (not args.tui or args.json_output):
+        return _missing_path_error(parser)
 
+    mode = _execution_mode(args)
+    selected_path = args.path
+
+    if args.tui and not args.json_output:
+        start_dir: Path | None = None
+        if args.path:
+            candidate = Path(args.path)
+            start_dir = candidate if candidate.is_dir() else candidate.parent
+        try:
+            chosen = _launch_tui(start_dir)
+        except RuntimeError as exc:
+            if args.path is None:
+                print(f"{parser.prog}: {exc}", file=sys.stderr)
+                return int(ERROR_EXIT_CODE)
+            print(
+                f"{parser.prog}: {exc} Usando análise CLI para {args.path}.",
+                file=sys.stderr,
+            )
+        else:
+            if chosen is not None:
+                selected_path = str(chosen)
+            elif args.path is None:
+                return 0
+
+    assert selected_path is not None
     try:
-        meta = parse_torrent_file(args.path, max_size=args.max_bytes)
-        report = scan_meta(meta, torrent_path=args.path)
+        meta = parse_torrent_file(selected_path, max_size=args.max_bytes)
+        report = scan_meta(meta, torrent_path=selected_path)
         if args.vt:
             vt_findings, intel_report = query_virustotal(meta)
             report = report_from_findings(
                 [*report.findings, *vt_findings],
                 meta,
-                torrent_path=args.path,
+                torrent_path=selected_path,
                 intel=intel_report,
             )
     except (TorrentParseError, OSError, ValueError) as exc:
         report = ScanReport(
-            torrent_path=args.path,
+            torrent_path=selected_path,
             meta=None,
             error=str(exc),
             exit_code=ERROR_EXIT_CODE,
         )
     except Exception as exc:
         report = ScanReport(
-            torrent_path=args.path,
+            torrent_path=selected_path,
             meta=None,
             error=f"erro inesperado: {exc}",
             exit_code=ERROR_EXIT_CODE,
