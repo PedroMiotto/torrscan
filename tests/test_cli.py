@@ -181,7 +181,9 @@ def test_corrupted_file_text_error(tmp_path: Path, capsys) -> None:
     assert "exit 3" in out
 
 
-def test_missing_path_is_usage_error(capsys) -> None:
+def test_missing_path_is_usage_error(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(cli, "_is_interactive_tty", lambda: False)
+
     code = main([])
     captured = capsys.readouterr()
 
@@ -370,12 +372,131 @@ def test_tui_selected_path_exit_code_is_propagated(
     assert captured.out == ""
 
 
+def test_default_without_path_opens_tui(monkeypatch, capsys) -> None:
+    calls: list[dict[str, object]] = []
+
+    def _fake_launch(start_dir, *, mode, max_bytes):
+        calls.append(
+            {"start_dir": start_dir, "mode": mode, "max_bytes": max_bytes}
+        )
+        return 2
+
+    monkeypatch.setattr(cli, "_launch_tui", _fake_launch)
+
+    code = main([])
+    captured = capsys.readouterr()
+
+    assert code == 2
+    assert captured.out == ""
+    assert calls == [
+        {
+            "start_dir": None,
+            "mode": "strict-offline",
+            "max_bytes": cli.DEFAULT_MAX_SIZE,
+        }
+    ]
+
+
+def test_default_without_tty_falls_back_to_usage_error(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_is_interactive_tty", lambda: False)
+
+    code = main([])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert "TTY" in captured.err
+    assert "caminho .torrent" in captured.err
+
+
+def test_default_without_textual_falls_back_to_usage_error(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_is_interactive_tty", lambda: True)
+    monkeypatch.setitem(sys.modules, "torrscan.tui", None)
+
+    code = main([])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert "textual" in captured.err
+    assert "caminho .torrent" in captured.err
+
+
+def test_default_with_path_does_not_open_tui(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    def _fail_tui(*_args, **_kwargs):
+        raise AssertionError("TUI não deveria abrir quando um caminho é dado")
+
+    monkeypatch.setattr(cli, "_launch_tui", _fail_tui)
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    code = main([str(path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "filme.mkv" in out
+    assert "SEGURO" in out
+
+
+def test_json_without_path_does_not_open_tui(
+    monkeypatch, capsys
+) -> None:
+    def _fail_tui(*_args, **_kwargs):
+        raise AssertionError("TUI não deveria abrir no modo --json")
+
+    monkeypatch.setattr(cli, "_launch_tui", _fail_tui)
+
+    code = main(["--json"])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert captured.err.strip()
+
+
+def test_no_tui_without_path_is_usage_error(
+    monkeypatch, capsys
+) -> None:
+    def _fail_tui(*_args, **_kwargs):
+        raise AssertionError("TUI não deveria abrir com --no-tui")
+
+    monkeypatch.setattr(cli, "_launch_tui", _fail_tui)
+
+    code = main(["--no-tui"])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert captured.err.strip()
+
+
+def test_no_tui_flags_scan_path_with_classic_cli(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    def _fail_tui(*_args, **_kwargs):
+        raise AssertionError("TUI não deveria abrir com as flags de CLI")
+
+    monkeypatch.setattr(cli, "_launch_tui", _fail_tui)
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    for flag in ("--no-tui", "--cli"):
+        code = main([str(path), flag])
+        out = capsys.readouterr().out
+
+        assert code == 0
+        assert "filme.mkv" in out
+        assert "modo strict-offline" in out
+
+
 def test_help_mentions_tui(capsys) -> None:
     code = main(["--help"])
     out = capsys.readouterr().out
 
     assert code == 0
     assert "--tui" in out
+    assert "--no-tui" in out
+    assert "--cli" in out
 
 
 def test_text_output_has_report_blocks_in_order(

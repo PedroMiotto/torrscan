@@ -12,13 +12,16 @@ pytest.importorskip("textual")
 
 from textual.widgets import Static  # noqa: E402
 
+from torrscan import DEFAULT_MAX_SIZE  # noqa: E402
 from torrscan.tui.app import (  # noqa: E402
     ResultScreen,
     SelectorScreen,
     TorrscanApp,
     _build_findings_renderable,
     _build_security_renderable,
+    _resolve_start_dir,
     _risk_badge,
+    run_tui,
     scan_torrent,
 )
 
@@ -68,6 +71,50 @@ def _write(tmp_path: Path, name: str, data: bytes) -> Path:
 def _panel_title(screen, selector: str) -> str:
     content = screen.query_one(selector, Static).content
     return content.title.plain
+
+
+def test_default_start_dir_resolves_to_existing_directory() -> None:
+    start_dir = _resolve_start_dir(None)
+
+    assert start_dir.is_dir()
+
+
+def test_app_without_start_dir_opens_selector(
+    tmp_path: Path, monkeypatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    app = TorrscanApp()
+
+    async def scenario() -> None:
+        async with app.run_test(size=(120, 40)) as pilot:
+            await pilot.pause()
+            assert isinstance(app.screen, SelectorScreen)
+
+    asyncio.run(scenario())
+
+
+def test_run_tui_defaults_to_strict_offline_and_default_max_bytes(
+    monkeypatch,
+) -> None:
+    captured: dict[str, object] = {}
+
+    class FakeApp:
+        def __init__(self, start_dir=None, *, mode, max_bytes):
+            captured.update(
+                {"start_dir": start_dir, "mode": mode, "max_bytes": max_bytes}
+            )
+
+        def run(self) -> int:
+            return 2
+
+    monkeypatch.setattr("torrscan.tui.app.TorrscanApp", FakeApp)
+
+    assert run_tui() == 2
+    assert captured == {
+        "start_dir": None,
+        "mode": "strict-offline",
+        "max_bytes": DEFAULT_MAX_SIZE,
+    }
 
 
 def test_selecting_torrent_opens_result_screen_with_blocks(tmp_path: Path) -> None:

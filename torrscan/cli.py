@@ -55,7 +55,18 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "abre a interface interativa para escolher um .torrent "
-            "(requer extra 'tui' e terminal interativo)"
+            "(padrão quando nenhum caminho é informado; requer extra 'tui' "
+            "e terminal interativo)"
+        ),
+    )
+    parser.add_argument(
+        "--cli",
+        "--no-tui",
+        action="store_true",
+        dest="no_tui",
+        help=(
+            "força o modo CLI clássico, sem abrir a TUI "
+            "(útil sem terminal interativo)"
         ),
     )
     parser.add_argument(
@@ -131,7 +142,8 @@ def _launch_tui(
 def _missing_path_error(parser: argparse.ArgumentParser) -> int:
     parser.print_usage(sys.stderr)
     print(
-        f"{parser.prog}: erro: é obrigatório informar um caminho .torrent",
+        f"{parser.prog}: erro: informe um caminho .torrent ou execute em um "
+        "terminal interativo para usar a TUI",
         file=sys.stderr,
     )
     return int(ERROR_EXIT_CODE)
@@ -144,13 +156,15 @@ def main(argv: list[str] | None = None) -> int:
     except SystemExit as exc:
         return _system_exit_code(exc)
 
-    if args.path is None and (not args.tui or args.json_output):
-        return _missing_path_error(parser)
-
     mode = _execution_mode(args)
-    selected_path = args.path
 
-    if args.tui and not args.json_output:
+    wants_tui = (
+        not args.json_output
+        and not args.no_tui
+        and (args.tui or args.path is None)
+    )
+
+    if wants_tui:
         start_dir: Path | None = None
         if args.path:
             candidate = Path(args.path)
@@ -164,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         except RuntimeError as exc:
             if args.path is None:
                 print(f"{parser.prog}: {exc}", file=sys.stderr)
-                return int(ERROR_EXIT_CODE)
+                return _missing_path_error(parser)
             print(
                 f"{parser.prog}: {exc} Usando análise CLI para {args.path}.",
                 file=sys.stderr,
@@ -172,7 +186,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             return int(tui_exit_code)
 
-    assert selected_path is not None
+    if args.path is None:
+        return _missing_path_error(parser)
+
+    selected_path = args.path
     try:
         meta = parse_torrent_file(selected_path, max_size=args.max_bytes)
         report = scan_meta(meta, torrent_path=selected_path)
