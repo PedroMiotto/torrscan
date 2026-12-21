@@ -9,6 +9,23 @@
   análise CLI).
 - `--json`, `--strict-offline`, `--vt` e exit codes `0`-`3` mantidos.
 
+## Etapa 2 da v0.4.0
+
+- `ResultScreen`: bloco **Resumo + Veredito** no topo com nome do release,
+  tamanho formatado, total de arquivos, categoria inferida (`filme/série`,
+  `jogo`, `software`, `áudio`, `imagem / sistema`, `outro`), trackers
+  principais e badge `SEGURO`/`ATENÇÃO`/`PERIGO` com motivo principal em uma
+  linha, destacando executáveis/scripts suspeitos. O painel de avaliação de
+  segurança alinha `Score`, `Barra`, `Nível` e `Exit` na mesma coluna.
+- `SelectorScreen`: descoberta automática e rasa de `.torrent` na pasta atual
+  e em `~/Downloads`, ordenada por data de modificação decrescente e sem
+  duplicatas; estado vazio amigável e campo rápido para colar/informar um
+  caminho de arquivo ou pasta.
+- Testes adicionados para descoberta, pasta vazia, caminho rápido, torrent
+  seguro, imagem de disco (`ATENÇÃO`), executável (`PERIGO`), categorias e
+  metadados do bloco de veredito; fallbacks sem TTY e flags da CLI seguem
+  cobertos pela suíte existente.
+
 ## Estado atual
 
 Release **v0.3.0** publicado com a TUI interativa integrada e a TUI como

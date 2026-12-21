@@ -42,10 +42,24 @@ executável diretamente:
 seja usado. `--cli`/`--no-tui` força o CLI clássico e `--json` sempre usa o CLI,
 nunca a TUI.
 
+### TUI
+
+- Seletor: descobre automaticamente `.torrent` na pasta atual e em
+  `~/Downloads` (busca rasa), ordenados do mais recente para o mais antigo.
+  Com a lista vazia, exibe um estado amigável e foca o campo rápido para colar
+  ou informar um caminho (arquivo ou pasta).
+- Resultado: o topo mostra o bloco **Resumo + Veredito** com nome do release,
+  tamanho total, quantidade de arquivos, categoria inferida (filme/série,
+  jogo, software, áudio, imagem / sistema ou outro), trackers principais e o
+  veredito
+  (`SEGURO` / `ATENÇÃO` / `PERIGO`) com o motivo principal em uma linha,
+  destacando executáveis/scripts suspeitos.
+
 ### Atalhos da TUI
 
 - Seletor de arquivos: `r` atualiza, `d` abre Downloads, `c` volta à pasta
-  atual, `/` foca a busca, `Esc` sai da busca, `Enter` seleciona e `q` sai.
+  atual, `p` foca o campo de caminho, `/` foca a busca, `Esc` volta à lista,
+  `Enter` seleciona e `q` sai.
 - Resultado: `Esc`/`b` volta ao seletor, `r` re-escaneia e `q` sai propagando o
   exit code da análise (`0`-`3`).
 
