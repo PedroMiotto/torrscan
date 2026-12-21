@@ -17,9 +17,9 @@ from torrscan import __version__
 from torrscan.models import Finding, IntelReport, ScanReport, TorrentMeta
 
 RISK_BADGE_STYLES: dict[str, str] = {
-    "SEGURO": "bold black on green",
-    "ATENÇÃO": "bold white on red",
-    "ALTO_RISCO": "bold white on red",
+    "SEGURO": "green",
+    "ATENÇÃO": "red",
+    "ALTO_RISCO": "red",
 }
 
 RISK_TEXT_STYLES: dict[str, str] = {
@@ -28,7 +28,7 @@ RISK_TEXT_STYLES: dict[str, str] = {
     "ALTO_RISCO": "bold red",
 }
 
-RISK_BORDER_STYLES: dict[str, str] = {
+RISK_ACCENT_STYLES: dict[str, str] = {
     "SEGURO": "green",
     "ATENÇÃO": "red",
     "ALTO_RISCO": "red",
@@ -52,15 +52,15 @@ MODE_LABELS: dict[str, str] = {
 }
 
 MODE_STYLES: dict[str, tuple[str, str]] = {
-    "offline": ("bold black on green", "bold green"),
-    "strict-offline": ("bold black on green", "bold green"),
+    "offline": ("bold green", "bold green"),
+    "strict-offline": ("bold green", "bold green"),
     "vt": ("bold white", "bold white"),
 }
 
 ENGINE_STYLES: dict[str, tuple[str, str]] = {
-    "ok": ("bold black on green", "bold green"),
-    "parcial": ("bold white on red", "bold red"),
-    "erro": ("bold white on red", "bold red"),
+    "ok": ("bold green", "bold green"),
+    "parcial": ("bold red", "bold red"),
+    "erro": ("bold red", "bold red"),
 }
 
 
@@ -170,7 +170,7 @@ def _truncate_url(url: str, max_length: int) -> str | None:
 
 def risk_badge(risk_level: str) -> Text:
     """Cria o badge colorido do nível de risco."""
-    style = RISK_BADGE_STYLES.get(risk_level, "bold white on red")
+    style = RISK_BADGE_STYLES.get(risk_level, "red")
     return Text(f" {risk_level} ", style=style)
 
 
@@ -414,7 +414,7 @@ def _security_assessment_lines(
     *,
     blocks: bool = True,
 ) -> list[Text]:
-    risk_style = RISK_TEXT_STYLES.get(report.risk_level, "bold red")
+    risk_style = RISK_ACCENT_STYLES.get(report.risk_level, "red")
     use_blocks = blocks and _supports_unicode_box(console)
     return [
         _kv_line("Score", f"{report.score} / 100", value_style=risk_style),
@@ -529,7 +529,7 @@ def _render_header(console: Console, mode: str, engine_state: str) -> None:
     banner = Text.assemble(
         Text("torrscan", style="bold white"),
         Text(" "),
-        Text(f"v{__version__}", style="bold black on white"),
+        Text(f"v{__version__}", style="bold white"),
     )
     status = Text.assemble(
         _status_line(
@@ -598,18 +598,16 @@ def _render_panels(report: ScanReport, meta: TorrentMeta, console: Console) -> N
         expand=True,
     )
 
-    border_style = RISK_BORDER_STYLES.get(report.risk_level, "red")
-    security_title_style = RISK_TEXT_STYLES.get(report.risk_level, "bold red")
     security_lines = _security_assessment_lines(report, console)
     line_count = max(len(file_lines), len(security_lines))
     file_lines.extend([Text("")] * (line_count - len(file_lines)))
     security_lines.extend([Text("")] * (line_count - len(security_lines)))
     security_panel = Panel(
         _join_lines(security_lines),
-        title=Text("AVALIAÇÃO DE SEGURANÇA", style=security_title_style),
+        title=Text("AVALIAÇÃO DE SEGURANÇA", style="bold white"),
         title_align="left",
         box=box_style,
-        border_style=border_style,
+        border_style="grey37",
         padding=(0, 1),
         expand=True,
     )
@@ -857,7 +855,7 @@ def _render_error(
 
     console.print(
         Text.assemble(
-            Text(" ERRO ", style="bold white on red"),
+            Text(" ERRO ", style="bold red"),
             "  ",
             Text(f"exit {report.exit_code}", style="dim"),
         )
