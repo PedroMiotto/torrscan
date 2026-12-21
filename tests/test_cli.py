@@ -358,17 +358,16 @@ def test_tui_with_json_without_path_is_usage_error(
     assert captured.err.strip()
 
 
-def test_tui_selected_path_is_scanned(
-    tmp_path: Path, monkeypatch, capsys
+def test_tui_selected_path_exit_code_is_propagated(
+    monkeypatch, capsys
 ) -> None:
-    path = _write(tmp_path, "risky.torrent", _high_risk_torrent())
-    monkeypatch.setattr(cli, "_launch_tui", lambda _start: path)
+    monkeypatch.setattr(cli, "_launch_tui", lambda *_a, **_k: 2)
 
     code = main(["--tui"])
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
 
     assert code == 2
-    assert "ALTO_RISCO" in out
+    assert captured.out == ""
 
 
 def test_help_mentions_tui(capsys) -> None:
@@ -377,3 +376,24 @@ def test_help_mentions_tui(capsys) -> None:
 
     assert code == 0
     assert "--tui" in out
+
+
+def test_text_output_has_report_blocks_in_order(
+    tmp_path: Path, capsys
+) -> None:
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    code = main([str(path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    positions = [
+        out.index(title)
+        for title in (
+            "INFORMAÇÕES",
+            "AVALIAÇÃO DE SEGURANÇA",
+            "ACHADOS",
+            "RESUMO",
+        )
+    ]
+    assert positions == sorted(positions)

@@ -11,10 +11,12 @@ from rich.console import Console
 from torrscan import __version__
 from torrscan.models import Finding, ScanReport, TorrentFileEntry, TorrentMeta
 from torrscan.reporter import (
+    _score_bar,
     format_size,
     render_report,
     report_to_dict,
     report_to_json,
+    risk_badge,
     truncate_hash,
     truncate_path,
     truncate_target,
@@ -140,11 +142,11 @@ def test_render_wide_layout_has_panels_and_summary() -> None:
     assert "AVALIAÇÃO DE SEGURANÇA" in text
     assert "ACHADOS" in text
     assert "RESUMO" in text
-    assert any(
+    assert not any(
         "INFORMAÇÕES" in line and "AVALIAÇÃO DE SEGURANÇA" in line
         for line in text.splitlines()
     )
-    assert not any("#####" in line for line in text.splitlines())
+    assert "██████░░░░" in text
     assert f"torrscan v{__version__}" in text
     assert "modo strict-offline" in text
     assert "motor estático" in text
@@ -205,8 +207,8 @@ def test_render_narrow_fallback_is_clean() -> None:
     assert "a" * 40 in text
     assert "1 achado(s)" in text
     assert "1 achado(s) · risco ALTO_RISCO · score 55/100 · exit 2" in text
-    assert "######----" in text
-    assert "██" not in text
+    assert "██████░░░░" in text
+    assert "######----" not in text
     assert all(len(line) <= 60 for line in text.splitlines())
     assert not any(line.startswith("#####") for line in text.splitlines())
     assert not any(
@@ -235,13 +237,23 @@ def test_render_no_color_keeps_layout_without_ansi() -> None:
     assert "AVALIAÇÃO DE SEGURANÇA" in text
     assert "ACHADOS" in text
     assert "RESUMO" in text
-    assert any(
+    assert not any(
         "INFORMAÇÕES" in line and "AVALIAÇÃO DE SEGURANÇA" in line
         for line in text.splitlines()
     )
-    assert "██████░░░░" in text
+    assert "------" in text
     assert "Nenhum" not in text
     assert all(len(line) <= 100 for line in text.splitlines())
+
+
+def test_risk_badge_and_bar_are_flat_and_red_for_attention() -> None:
+    badge = risk_badge("ATENÇÃO")
+    assert "#FF3030" in badge.style
+    assert " on " not in badge.style
+
+    bar = _score_bar(55)
+    assert bar == "██████░░░░"
+    assert "######----" not in bar
 
 
 def test_render_uses_color_when_enabled() -> None:

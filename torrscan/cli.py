@@ -108,7 +108,12 @@ def _is_interactive_tty() -> bool:
     return bool(stdin_tty and stdout_tty)
 
 
-def _launch_tui(start_dir: Path | None) -> Path | None:
+def _launch_tui(
+    start_dir: Path | None,
+    *,
+    mode: str = "strict-offline",
+    max_bytes: int = DEFAULT_MAX_SIZE,
+) -> int:
     if not _is_interactive_tty():
         raise RuntimeError(
             "TUI indisponível: requer um terminal interativo (TTY)."
@@ -120,7 +125,7 @@ def _launch_tui(start_dir: Path | None) -> Path | None:
             "TUI indisponível: pacote 'textual' não instalado "
             "(instale com: pip install 'torrscan[tui]')."
         ) from exc
-    return run_tui(start_dir)
+    return run_tui(start_dir, mode=mode, max_bytes=max_bytes)
 
 
 def _missing_path_error(parser: argparse.ArgumentParser) -> int:
@@ -151,7 +156,11 @@ def main(argv: list[str] | None = None) -> int:
             candidate = Path(args.path)
             start_dir = candidate if candidate.is_dir() else candidate.parent
         try:
-            chosen = _launch_tui(start_dir)
+            tui_exit_code = _launch_tui(
+                start_dir,
+                mode=mode,
+                max_bytes=args.max_bytes,
+            )
         except RuntimeError as exc:
             if args.path is None:
                 print(f"{parser.prog}: {exc}", file=sys.stderr)
@@ -161,10 +170,7 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
         else:
-            if chosen is not None:
-                selected_path = str(chosen)
-            elif args.path is None:
-                return 0
+            return int(tui_exit_code)
 
     assert selected_path is not None
     try:

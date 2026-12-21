@@ -4,12 +4,22 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from rich import box
+from rich.panel import Panel
+from rich.table import Table
+from rich.text import Text
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Footer, Input, Label, ListItem, ListView, Static
+
+from torrscan import DEFAULT_MAX_SIZE, reporter
+from torrscan.intel import query_virustotal
+from torrscan.models import ERROR_EXIT_CODE, ScanReport
+from torrscan.parser import TorrentParseError, parse_torrent_file
+from torrscan.rules import report_from_findings, scan_meta
 
 SLANT_BANNER = r"""  ______    ____      ____      ____      _____     ______      ___    _   __
  /_  __/   / __ \    / __ \    / __ \    / ___/    / ____/     /   |  | \ | /
@@ -25,6 +35,52 @@ COMPACT_BANNER = (
 
 BANNER_MIN_WIDTH = 100
 
+RESULT_BACKGROUND = "#050705"
+RESULT_TEXT = "#D0D8D0"
+RESULT_MUTED = "#758075"
+RESULT_GREEN = "#39FF14"
+RESULT_BORDER = "#168A32"
+RESULT_RED = "#FF3030"
+
+RESULT_RISK_ACCENTS: dict[str, str] = {
+    "SEGURO": RESULT_GREEN,
+    "ATENÇÃO": RESULT_RED,
+    "ALTO_RISCO": RESULT_RED,
+}
+
+RESULT_RISK_TEXT_STYLES: dict[str, str] = {
+    "SEGURO": f"bold {RESULT_GREEN}",
+    "ATENÇÃO": f"bold {RESULT_RED}",
+    "ALTO_RISCO": f"bold {RESULT_RED}",
+}
+
+RESULT_RISK_BADGE_STYLES: dict[str, str] = {
+    "SEGURO": f"bold {RESULT_GREEN}",
+    "ATENÇÃO": f"bold {RESULT_RED}",
+    "ALTO_RISCO": f"bold {RESULT_RED}",
+}
+
+RESULT_FINDING_STATES: dict[str, tuple[str, str]] = {
+    "SEGURO": ("ok", f"bold {RESULT_GREEN}"),
+    "ATENÇÃO": ("alerta", f"bold {RESULT_RED}"),
+    "ALTO_RISCO": ("crítico", f"bold {RESULT_RED}"),
+}
+
+
+def _risk_badge(risk_level: str) -> Text:
+    style = RESULT_RISK_BADGE_STYLES.get(
+        risk_level,
+        RESULT_RISK_BADGE_STYLES["ALTO_RISCO"],
+    )
+    return Text(f" {risk_level} ", style=style)
+
+
+def _finding_state(finding) -> tuple[str, str]:
+    return RESULT_FINDING_STATES.get(
+        finding.risk_level,
+        ("alerta", f"bold {RESULT_RED}"),
+    )
+
 
 def _resolve_start_dir(start_dir: Path | None) -> Path:
     if start_dir is not None:
@@ -33,6 +89,211 @@ def _resolve_start_dir(start_dir: Path | None) -> Path:
     if downloads.is_dir():
         return downloads
     return Path.cwd()
+
+
+def scan_torrent(
+    path: Path | str,
+    *,
+    mode: str = "strict-offline",
+    max_bytes: int = DEFAULT_MAX_SIZE,
+) -> ScanReport:
+    """Executa a análise estática (e opcionalmente VT) de um ``.torrent``."""
+
+    torrent_path = str(path)
+    try:
+        meta = parse_torrent_file(torrent_path, max_size=max_bytes)
+        report = scan_meta(meta, torrent_path=torrent_path)
+        if mode == "vt":
+            vt_findings, intel_report = query_virustotal(meta)
+            report = report_from_findings(
+                [*report.findings, *vt_findings],
+                meta,
+                torrent_path=torrent_path,
+                intel=intel_report,
+            )
+    except (TorrentParseError, OSError, ValueError) as exc:
+        report = ScanReport(
+            torrent_path=torrent_path,
+            meta=None,
+            error=str(exc),
+            exit_code=ERROR_EXIT_CODE,
+        )
+    except Exception as exc:
+        report = ScanReport(
+            torrent_path=torrent_path,
+            meta=None,
+            error=f"erro inesperado: {exc}",
+            exit_code=ERROR_EXIT_CODE,
+        )
+    return report
+
+
+def _join_lines(lines: list[Text]) -> Text:
+    content = Text()
+    for index, line in enumerate(lines):
+        if index:
+            content.append("\n")
+        content.append_text(line)
+    return content
+
+
+def _panel(
+    renderable: object,
+    title: str,
+    *,
+    border_style: str = RESULT_BORDER,
+    title_style: str | None = None,
+) -> Panel:
+    resolved_title_style = title_style or f"bold {RESULT_GREEN}"
+    return Panel(
+        renderable,
+        title=Text(title, style=resolved_title_style),
+        title_align="left",
+        box=box.SQUARE,
+        border_style=border_style,
+        padding=(0, 1),
+        expand=True,
+    )
+
+
+def _build_info_renderable(report: ScanReport) -> Panel:
+    if report.meta is None or report.error is not None:
+        lines = [
+            reporter._kv_line("Arquivo", report.torrent_path or "-"),
+            reporter._kv_line(
+                "Erro",
+                report.error or "metadados indisponíveis",
+                value_style=f"bold {RESULT_RED}",
+            ),
+        ]
+        return _panel(
+            _join_lines(lines),
+            "ERRO",
+            border_style=RESULT_RED,
+            title_style=f"bold {RESULT_RED}",
+        )
+
+    lines = reporter._file_information_lines(report.meta, wrap_hash=True)
+    return _panel(_join_lines(lines), "INFORMAÇÕES")
+
+
+def _build_security_renderable(report: ScanReport) -> Panel:
+    if report.meta is None or report.error is not None:
+        return _panel(
+            Text("Análise indisponível.", style=f"bold {RESULT_RED}"),
+            "AVALIAÇÃO DE SEGURANÇA",
+        )
+
+    risk_style = RESULT_RISK_ACCENTS.get(report.risk_level, RESULT_RED)
+    lines = [
+        reporter._kv_line("Score", f"{report.score} / 100", value_style=f"bold {risk_style}"),
+        Text.assemble(
+            reporter._label("Barra"),
+            Text("  "),
+            Text(
+                f"[{reporter._score_bar(report.score, blocks=True)}]",
+                style=f"bold {risk_style}",
+            ),
+        ),
+        Text.assemble(
+            reporter._label("Nível"),
+            Text("  "),
+            _risk_badge(report.risk_level),
+        ),
+        reporter._kv_line("Exit", str(report.exit_code), value_style=f"bold {RESULT_TEXT}"),
+    ]
+    return _panel(_join_lines(lines), "AVALIAÇÃO DE SEGURANÇA")
+
+
+def _build_findings_renderable(report: ScanReport) -> Panel:
+    if report.meta is None or report.error is not None:
+        return _panel(
+            Text("Nenhum achado.", style=RESULT_MUTED),
+            "ACHADOS",
+        )
+
+    if not report.findings:
+        return _panel(
+            Text("Nenhum achado suspeito.", style=f"bold {RESULT_GREEN}"),
+            "ACHADOS",
+        )
+
+    targets = [reporter._display_target(finding) for finding in report.findings]
+    show_target = any(target is not None for target in targets)
+    table = Table(
+        box=box.SIMPLE_HEAD,
+        show_edge=False,
+        pad_edge=False,
+        expand=True,
+        padding=(0, 1),
+        header_style=f"bold {RESULT_GREEN}",
+    )
+    table.add_column("Risco", no_wrap=True)
+    table.add_column("Regra", no_wrap=True, overflow="ellipsis")
+    if show_target:
+        table.add_column(
+            "Alvo",
+            no_wrap=True,
+            overflow="ellipsis",
+            max_width=reporter.PATH_MAX_WIDTH,
+        )
+    table.add_column("Motivo", overflow="fold")
+    table.add_column("Estado", no_wrap=True)
+
+    for finding, target in zip(report.findings, targets, strict=True):
+        risk_style = RESULT_RISK_TEXT_STYLES.get(
+            finding.risk_level,
+            f"bold {RESULT_RED}",
+        )
+        state_label, state_style = _finding_state(finding)
+        row: list[Text] = [
+            Text(
+                f"{finding.risk_level} {finding.score}",
+                style=risk_style,
+                no_wrap=True,
+            ),
+            Text(
+                finding.rule_id,
+                style=f"bold {RESULT_TEXT}",
+                no_wrap=True,
+                overflow="ellipsis",
+            ),
+        ]
+        if show_target:
+            display = (
+                reporter.truncate_target(target, reporter.PATH_MAX_WIDTH)
+                if target is not None
+                else "—"
+            )
+            row.append(
+                Text(
+                    display,
+                    style=RESULT_TEXT,
+                    no_wrap=True,
+                    overflow="ellipsis",
+                )
+            )
+        row.append(
+            Text(
+                reporter._display_reason(finding, target),
+                style=RESULT_TEXT,
+                overflow="fold",
+            )
+        )
+        row.append(Text(state_label, style=state_style, no_wrap=True))
+        table.add_row(*row)
+
+    return _panel(table, "ACHADOS")
+
+
+def _build_summary_renderable(report: ScanReport) -> Panel:
+    if report.meta is None or report.error is not None:
+        summary = f"erro · exit {report.exit_code}"
+        summary_style = f"bold {RESULT_RED}"
+    else:
+        summary = reporter._summary_text(report)
+        summary_style = RESULT_TEXT
+    return _panel(Text(summary, style=summary_style), "RESUMO")
 
 
 class TorrentListItem(ListItem):
@@ -62,8 +323,8 @@ class SearchInput(Input):
     BINDINGS = [Binding("enter", "submit", "Selecionar", key_display="Enter")]
 
 
-class SelectorScreen(Screen[Path | None]):
-    """Tela inicial: escolhe um ``.torrent`` e devolve o caminho."""
+class SelectorScreen(Screen[None]):
+    """Tela inicial: escolhe um ``.torrent`` e abre a tela de resultado."""
 
     BINDINGS = [
         Binding("r", "refresh", "Atualizar"),
@@ -75,9 +336,17 @@ class SelectorScreen(Screen[Path | None]):
         Binding("q", "quit", "Sair"),
     ]
 
-    def __init__(self, start_dir: Path) -> None:
+    def __init__(
+        self,
+        start_dir: Path,
+        *,
+        mode: str = "strict-offline",
+        max_bytes: int = DEFAULT_MAX_SIZE,
+    ) -> None:
         super().__init__()
         self._directory = start_dir
+        self._mode = mode
+        self._max_bytes = max_bytes
         self._entries: list[tuple[Path, float, float]] = []
 
     def compose(self) -> ComposeResult:
@@ -132,7 +401,7 @@ class SelectorScreen(Screen[Path | None]):
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         if isinstance(event.item, TorrentListItem):
-            self.dismiss(event.item.path)
+            self._open_result(event.item.path)
 
     def on_list_view_highlighted(self, event: ListView.Highlighted) -> None:
         self._update_selected_card(event.item)
@@ -156,7 +425,7 @@ class SelectorScreen(Screen[Path | None]):
         self._select_current()
 
     def action_quit(self) -> None:
-        self.dismiss(None)
+        self.app.exit(0)
 
     def _directory_title(self) -> str:
         name = self._directory.name or str(self._directory)
@@ -232,7 +501,20 @@ class SelectorScreen(Screen[Path | None]):
         if 0 <= index < len(children):
             item = children[index]
             if isinstance(item, TorrentListItem):
-                self.dismiss(item.path)
+                self._open_result(item.path)
+
+    def _open_result(self, path: Path) -> None:
+        if self.app.screen is not self:
+            return
+        report = scan_torrent(path, mode=self._mode, max_bytes=self._max_bytes)
+        self.app.push_screen(
+            ResultScreen(
+                path,
+                report,
+                mode=self._mode,
+                max_bytes=self._max_bytes,
+            )
+        )
 
     async def _change_directory(self, directory: Path) -> None:
         if not directory.is_dir():
@@ -243,24 +525,124 @@ class SelectorScreen(Screen[Path | None]):
         self.query_one("#file-list", ListView).focus()
 
 
-class TorrscanApp(App[Path | None]):
+class ResultScreen(Screen[None]):
+    """Exibe o relatório da análise dentro da TUI."""
+
+    BINDINGS = [
+        Binding("escape", "back", "Voltar", key_display="Esc"),
+        Binding("b", "back", "Voltar"),
+        Binding("r", "rescan", "Re-escanear"),
+        Binding("q", "quit", "Sair"),
+    ]
+
+    def __init__(
+        self,
+        path: Path,
+        report: ScanReport,
+        *,
+        mode: str = "strict-offline",
+        max_bytes: int = DEFAULT_MAX_SIZE,
+    ) -> None:
+        super().__init__()
+        self.path = path
+        self.report = report
+        self._mode = mode
+        self._max_bytes = max_bytes
+
+    def compose(self) -> ComposeResult:
+        with VerticalScroll(id="result-scroll"):
+            yield Static(
+                _build_info_renderable(self.report),
+                id="result-info",
+                markup=False,
+            )
+            yield Static(
+                _build_security_renderable(self.report),
+                id="result-security",
+                markup=False,
+            )
+            yield Static(
+                _build_findings_renderable(self.report),
+                id="result-findings",
+                markup=False,
+            )
+            yield Static(
+                _build_summary_renderable(self.report),
+                id="result-summary",
+                markup=False,
+            )
+        yield Footer(show_command_palette=False)
+
+    def _refresh_widgets(self) -> None:
+        self.query_one("#result-info", Static).update(
+            _build_info_renderable(self.report)
+        )
+        self.query_one("#result-security", Static).update(
+            _build_security_renderable(self.report)
+        )
+        self.query_one("#result-findings", Static).update(
+            _build_findings_renderable(self.report)
+        )
+        self.query_one("#result-summary", Static).update(
+            _build_summary_renderable(self.report)
+        )
+
+    def action_back(self) -> None:
+        self.app.pop_screen()
+
+    def action_rescan(self) -> None:
+        self.report = scan_torrent(
+            self.path,
+            mode=self._mode,
+            max_bytes=self._max_bytes,
+        )
+        self._refresh_widgets()
+
+    def action_quit(self) -> None:
+        self.app.exit(int(self.report.exit_code))
+
+
+class TorrscanApp(App[int]):
     """Aplicação Textual que abre direto na tela de seleção."""
 
     CSS_PATH = "styles/main.tcss"
     TITLE = "torrscan"
 
-    def __init__(self, start_dir: Path | None = None) -> None:
+    def __init__(
+        self,
+        start_dir: Path | None = None,
+        *,
+        mode: str = "strict-offline",
+        max_bytes: int = DEFAULT_MAX_SIZE,
+    ) -> None:
         super().__init__()
         self._start_dir = _resolve_start_dir(start_dir)
+        self._mode = mode
+        self._max_bytes = max_bytes
 
     def on_mount(self) -> None:
-        self.push_screen(SelectorScreen(self._start_dir), callback=self._on_result)
+        self.push_screen(
+            SelectorScreen(
+                self._start_dir,
+                mode=self._mode,
+                max_bytes=self._max_bytes,
+            )
+        )
 
-    def _on_result(self, result: Path | None) -> None:
-        self.exit(result)
 
+def run_tui(
+    start_dir: Path | None = None,
+    *,
+    mode: str = "strict-offline",
+    max_bytes: int = DEFAULT_MAX_SIZE,
+) -> int:
+    """Executa a TUI e retorna o exit code real da análise (0-3)."""
 
-def run_tui(start_dir: Path | None = None) -> Path | None:
-    """Executa a TUI e retorna o ``.torrent`` escolhido (ou ``None``)."""
-
-    return TorrscanApp(start_dir).run()
+    result = TorrscanApp(
+        start_dir,
+        mode=mode,
+        max_bytes=max_bytes,
+    ).run()
+    if isinstance(result, int):
+        return result
+    return 0

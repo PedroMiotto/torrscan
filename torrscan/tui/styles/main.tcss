@@ -3,6 +3,30 @@ SelectorScreen {
     color: #D0D8D0;
 }
 
+ResultScreen {
+    background: #050705;
+    color: #D0D8D0;
+    scrollbar-background: #050705;
+    scrollbar-color: #168A32;
+    scrollbar-color-hover: #39FF14;
+    scrollbar-color-active: #39FF14;
+}
+
+#result-scroll {
+    height: 1fr;
+    padding: 0 1;
+    background: #050705;
+}
+
+#result-info,
+#result-security,
+#result-findings,
+#result-summary {
+    height: auto;
+    margin: 0 0 1 0;
+    color: #D0D8D0;
+}
+
 #main {
     height: 1fr;
 }
