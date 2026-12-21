@@ -1,4 +1,4 @@
-"""Interface TUI opcional do torrscan (extra ``tui``)."""
+"""Interface TUI interativa do torrscan."""
 
 from __future__ import annotations
 

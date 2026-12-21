@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from rich import box
@@ -19,7 +22,7 @@ from torrscan import DEFAULT_MAX_SIZE, reporter
 from torrscan.intel import query_virustotal
 from torrscan.models import ERROR_EXIT_CODE, ScanReport
 from torrscan.parser import TorrentParseError, parse_torrent_file
-from torrscan.rules import report_from_findings, scan_meta
+from torrscan.rules import DISK_IMAGE_EXTENSIONS, report_from_findings, scan_meta
 
 SLANT_BANNER = r"""  ______    ____      ____      ____      _____     ______      ___    _   __
  /_  __/   / __ \    / __ \    / __ \    / ___/    / ____/     /   |  | \ | /
@@ -66,13 +69,146 @@ RESULT_FINDING_STATES: dict[str, tuple[str, str]] = {
     "ALTO_RISCO": ("crítico", f"bold {RESULT_RED}"),
 }
 
+VIDEO_EXTENSIONS = frozenset(
+    {
+        ".mkv",
+        ".mp4",
+        ".avi",
+        ".mov",
+        ".wmv",
+        ".m4v",
+        ".mpg",
+        ".mpeg",
+        ".webm",
+        ".ts",
+        ".m2ts",
+        ".flv",
+    }
+)
+AUDIO_EXTENSIONS = frozenset(
+    {
+        ".mp3",
+        ".flac",
+        ".wav",
+        ".aac",
+        ".ogg",
+        ".opus",
+        ".m4a",
+        ".wma",
+        ".alac",
+        ".ape",
+        ".aiff",
+    }
+)
+GAME_EXTENSIONS = frozenset(
+    {
+        ".nsp",
+        ".xci",
+        ".cia",
+        ".3ds",
+        ".nds",
+        ".gba",
+        ".gbc",
+        ".n64",
+        ".psp",
+        ".rom",
+        ".wad",
+    }
+)
+SOFTWARE_EXTENSIONS = frozenset(
+    {
+        ".exe",
+        ".msi",
+        ".dmg",
+        ".pkg",
+        ".deb",
+        ".rpm",
+        ".apk",
+        ".appimage",
+        ".jar",
+        ".bat",
+        ".cmd",
+    }
+)
+GAME_KEYWORDS = (
+    "repack",
+    "fitgirl",
+    "codex",
+    "plaza",
+    "skidrow",
+    "elamigos",
+    "game",
+    "jogo",
+    "switch",
+    "ps4",
+    "ps5",
+    "xbox",
+    "nintendo",
+    "steam",
+    "gog",
+)
+VIDEO_KEYWORDS = (
+    "filme",
+    "movie",
+    "serie",
+    "série",
+    "series",
+    "temporada",
+    "season",
+    "episodio",
+    "episódio",
+    "1080p",
+    "720p",
+    "2160p",
+    "4k",
+    "bluray",
+    "web-dl",
+    "hdrip",
+    "dublado",
+    "legendado",
+)
+AUDIO_KEYWORDS = (
+    "album",
+    "álbum",
+    "discografia",
+    "soundtrack",
+    "trilha sonora",
+    "ost",
+    "single",
+)
+SOFTWARE_KEYWORDS = (
+    "software",
+    "programa",
+    "aplicativo",
+    "windows",
+    "office",
+    "adobe",
+    "driver",
+    "app",
+    "portable",
+    "instalador",
+    "setup",
+)
+EPISODE_PATTERN = re.compile(r"\bs\d{1,2}e\d{1,2}\b")
+SUSPICIOUS_EXECUTABLE_RULES = frozenset({"EXECUTABLE_FILE", "SCRIPT_FILE"})
+VERDICT_LABEL_WIDTH = 19
+EMPTY_DISCOVERY_MESSAGE = (
+    "Nenhum .torrent encontrado na pasta atual nem em ~/Downloads.\n"
+    "Cole ou informe um caminho no campo abaixo e pressione Enter, "
+    "ou pressione r para atualizar."
+)
+EMPTY_FILTER_MESSAGE = (
+    "Nenhum .torrent corresponde à busca.\n"
+    "Pressione Esc para voltar à lista ou r para atualizar."
+)
+
 
 def _risk_badge(risk_level: str) -> Text:
     style = RESULT_RISK_BADGE_STYLES.get(
         risk_level,
         RESULT_RISK_BADGE_STYLES["ALTO_RISCO"],
     )
-    return Text(f" {risk_level} ", style=style)
+    return Text(risk_level, style=style)
 
 
 def _finding_state(finding) -> tuple[str, str]:
@@ -89,6 +225,63 @@ def _resolve_start_dir(start_dir: Path | None) -> Path:
     if downloads.is_dir():
         return downloads
     return Path.cwd()
+
+
+def _path_identity(path: Path) -> str:
+    try:
+        resolved = path.resolve(strict=False)
+    except OSError:
+        resolved = path.absolute()
+    return os.path.normcase(str(resolved))
+
+
+def _discovery_roots(start_dir: Path | None = None) -> list[Path]:
+    candidates: list[Path] = []
+    if start_dir is not None:
+        candidates.append(start_dir)
+    candidates.extend([Path.cwd(), Path.home() / "Downloads"])
+    return _unique_roots(candidates)
+
+
+def _unique_roots(candidates: Iterable[Path]) -> list[Path]:
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        expanded = candidate.expanduser()
+        identity = _path_identity(expanded)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        roots.append(expanded)
+    return roots
+
+
+def discover_torrents(
+    roots: Iterable[Path],
+) -> list[tuple[Path, float, float]]:
+    """Descobre ``.torrent`` em raízes rasas, ordenados do mais novo ao mais antigo."""
+    entries: list[tuple[Path, float, float]] = []
+    seen: set[str] = set()
+    for root in roots:
+        directory = root.expanduser()
+        try:
+            candidates = list(directory.iterdir())
+        except OSError:
+            continue
+        for candidate in candidates:
+            try:
+                if not candidate.is_file() or candidate.suffix.lower() != ".torrent":
+                    continue
+                identity = _path_identity(candidate)
+                if identity in seen:
+                    continue
+                stat = candidate.stat()
+            except OSError:
+                continue
+            seen.add(identity)
+            entries.append((candidate, stat.st_size / 1024, stat.st_mtime))
+    entries.sort(key=lambda item: (-item[2], str(item[0]).lower()))
+    return entries
 
 
 def scan_torrent(
@@ -126,6 +319,187 @@ def scan_torrent(
             exit_code=ERROR_EXIT_CODE,
         )
     return report
+
+
+def _file_extension(path: str) -> str:
+    name = path.replace("\\", "/").rsplit("/", 1)[-1].rstrip(" .")
+    if "." not in name:
+        return ""
+    stem, extension = name.rsplit(".", 1)
+    if not stem:
+        return ""
+    return f".{extension.lower()}"
+
+
+def _infer_category(meta) -> str:
+    paths = [entry.path for entry in meta.files] if meta.files else [meta.name]
+    counts = {
+        "filme/série": 0,
+        "áudio": 0,
+        "jogo": 0,
+        "software": 0,
+        "imagem / sistema": 0,
+    }
+    for path in paths:
+        extension = _file_extension(path)
+        if extension in DISK_IMAGE_EXTENSIONS:
+            counts["imagem / sistema"] += 1
+        elif extension in VIDEO_EXTENSIONS:
+            counts["filme/série"] += 1
+        elif extension in AUDIO_EXTENSIONS:
+            counts["áudio"] += 1
+        elif extension in GAME_EXTENSIONS:
+            counts["jogo"] += 1
+        elif extension in SOFTWARE_EXTENSIONS:
+            counts["software"] += 1
+
+    haystack = " ".join((meta.name, *paths)).lower()
+    has_game_keyword = any(keyword in haystack for keyword in GAME_KEYWORDS)
+    if has_game_keyword and counts["jogo"] == 0 and counts["software"] > 0:
+        return "jogo"
+    if any(counts.values()):
+        return max(counts, key=lambda category: counts[category])
+    if has_game_keyword:
+        return "jogo"
+    if any(keyword in haystack for keyword in VIDEO_KEYWORDS):
+        return "filme/série"
+    if EPISODE_PATTERN.search(haystack):
+        return "filme/série"
+    if any(keyword in haystack for keyword in AUDIO_KEYWORDS):
+        return "áudio"
+    if any(keyword in haystack for keyword in SOFTWARE_KEYWORDS):
+        return "software"
+    return "outro"
+
+
+def _main_trackers(meta, *, limit: int = 3) -> str:
+    unique: list[str] = []
+    for url in meta.announce_urls:
+        value = url.strip()
+        if value and value not in unique:
+            unique.append(value)
+    if not unique:
+        return "nenhum"
+    shown = ", ".join(unique[:limit])
+    remaining = len(unique) - limit
+    if remaining > 0:
+        shown += f" (+{remaining})"
+    return shown
+
+
+def _single_line(value: str) -> str:
+    return " ".join(value.split())
+
+
+def _verdict_badge(risk_level: str) -> Text:
+    label = "PERIGO" if risk_level == "ALTO_RISCO" else risk_level
+    style = RESULT_RISK_BADGE_STYLES.get(risk_level, f"bold {RESULT_RED}")
+    if label not in {"SEGURO", "ATENÇÃO", "PERIGO"}:
+        label = "PERIGO"
+    return Text(f"[{label}]", style=style)
+
+
+def _verdict_row(label: str, value: str | Text) -> Text:
+    value_text = value if isinstance(value, Text) else Text(value)
+    return Text.assemble(
+        Text("  "),
+        Text(f"{label:<{VERDICT_LABEL_WIDTH}}", style=f"bold {RESULT_GREEN}"),
+        Text("  "),
+        value_text,
+    )
+
+
+def _verdict_reason(report: ScanReport) -> Text:
+    if report.findings:
+        suspicious = [
+            finding
+            for finding in report.findings
+            if finding.rule_id in SUSPICIOUS_EXECUTABLE_RULES
+        ]
+        if suspicious:
+            targets: list[str] = []
+            for finding in suspicious:
+                target = reporter._display_target(finding) or finding.rule_id
+                entry = f"{target} ({finding.rule_id})"
+                if entry not in targets:
+                    targets.append(entry)
+            shown = ", ".join(targets[:3])
+            if len(targets) > 3:
+                shown += f" (+{len(targets) - 3})"
+            label = (
+                "Executável/script suspeito"
+                if len(targets) == 1
+                else "Executáveis/scripts suspeitos"
+            )
+            return Text(
+                _single_line(f"{label}: {shown}"),
+                style=f"bold {RESULT_RED}",
+            )
+
+        top = max(
+            report.findings,
+            key=lambda finding: (finding.score, finding.risk_level == "ALTO_RISCO"),
+        )
+        target = reporter._display_target(top)
+        reason = _single_line(reporter._display_reason(top, target))
+        return Text(f"{reason} ({top.rule_id})", style=f"bold {RESULT_RED}")
+
+    return Text(
+        "Nenhum indicador suspeito encontrado no metainfo.",
+        style=f"bold {RESULT_GREEN}",
+    )
+
+
+def _build_verdict_renderable(report: ScanReport) -> Panel:
+    heading_style = f"bold {RESULT_GREEN}"
+    if report.meta is None or report.error is not None:
+        lines = [
+            Text("Conteúdo", style=heading_style),
+            _verdict_row("Arquivo", report.torrent_path or "-"),
+            _verdict_row(
+                "Erro",
+                Text(
+                    _single_line(report.error or "metadados indisponíveis"),
+                    style=f"bold {RESULT_RED}",
+                ),
+            ),
+            Text(""),
+            Text("Veredito", style=heading_style),
+            _verdict_row(
+                "Nível",
+                Text("[ERRO]", style=f"bold {RESULT_RED}"),
+            ),
+            _verdict_row(
+                "Motivo",
+                Text(
+                    "Não foi possível avaliar o torrent.",
+                    style=f"bold {RESULT_RED}",
+                ),
+            ),
+        ]
+        return _panel(
+            _join_lines(lines),
+            "RESUMO + VEREDITO",
+            border_style=RESULT_RED,
+            title_style=f"bold {RESULT_RED}",
+        )
+
+    meta = report.meta
+    category = _infer_category(meta)
+    trackers = _main_trackers(meta)
+    lines = [
+        Text("Conteúdo", style=heading_style),
+        _verdict_row("Nome", meta.name),
+        _verdict_row("Tamanho", reporter.format_size(meta.total_size)),
+        _verdict_row("Arquivos", f"{meta.file_count} arquivo(s)"),
+        _verdict_row("Categoria", category),
+        _verdict_row("Trackers principais", trackers),
+        Text(""),
+        Text("Veredito", style=heading_style),
+        _verdict_row("Nível", _verdict_badge(report.risk_level)),
+        _verdict_row("Motivo", _verdict_reason(report)),
+    ]
+    return _panel(_join_lines(lines), "RESUMO + VEREDITO")
 
 
 def _join_lines(lines: list[Text]) -> Text:
@@ -323,6 +697,12 @@ class SearchInput(Input):
     BINDINGS = [Binding("enter", "submit", "Selecionar", key_display="Enter")]
 
 
+class PathInput(Input):
+    """Campo rápido para colar/informar o caminho de um ``.torrent``."""
+
+    BINDINGS = [Binding("enter", "submit", "Abrir", key_display="Enter")]
+
+
 class SelectorScreen(Screen[None]):
     """Tela inicial: escolhe um ``.torrent`` e abre a tela de resultado."""
 
@@ -330,6 +710,7 @@ class SelectorScreen(Screen[None]):
         Binding("r", "refresh", "Atualizar"),
         Binding("d", "downloads", "Downloads"),
         Binding("c", "current", "Pasta atual"),
+        Binding("p", "focus_path", "Caminho"),
         Binding("slash", "focus_search", "Pesquisar", key_display="/"),
         Binding("enter", "select", "Selecionar", key_display="Enter"),
         Binding("escape", "blur_search", "Voltar", show=False),
@@ -340,11 +721,17 @@ class SelectorScreen(Screen[None]):
         self,
         start_dir: Path,
         *,
+        discovery_roots: Iterable[Path] | None = None,
         mode: str = "strict-offline",
         max_bytes: int = DEFAULT_MAX_SIZE,
     ) -> None:
         super().__init__()
         self._directory = start_dir
+        self._roots = _unique_roots(
+            discovery_roots
+            if discovery_roots is not None
+            else _discovery_roots(start_dir)
+        )
         self._mode = mode
         self._max_bytes = max_bytes
         self._entries: list[tuple[Path, float, float]] = []
@@ -362,7 +749,15 @@ class SelectorScreen(Screen[None]):
             with Horizontal(id="search-bar"):
                 yield Static(">", id="search-prompt", markup=False)
                 yield SearchInput(placeholder="find file torrent", id="search")
+            with Horizontal(id="path-bar"):
+                yield Static("Caminho", id="path-prompt", markup=False)
+                yield PathInput(
+                    placeholder="Cole ou informe um caminho .torrent e pressione Enter",
+                    id="path-input",
+                )
+            yield Static("", id="path-feedback", classes="hidden", markup=False)
             yield TorrentListView(id="file-list")
+            yield Static("", id="empty-state", classes="hidden", markup=False)
             with Horizontal(id="cards"):
                 with Vertical(id="selected-card", classes="card"):
                     yield Static("SELECTED FILE", classes="card-title", markup=False)
@@ -385,7 +780,7 @@ class SelectorScreen(Screen[None]):
     async def on_mount(self) -> None:
         self._update_banner()
         await self._populate()
-        self.query_one("#file-list", ListView).focus()
+        self._focus_preferred()
 
     def on_resize(self, event: events.Resize) -> None:
         if self.is_mounted:
@@ -395,9 +790,11 @@ class SelectorScreen(Screen[None]):
         if event.input.id == "search":
             await self._populate(event.value)
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
+    async def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "search":
             self._select_current()
+        elif event.input.id == "path-input":
+            await self._submit_path(event.value)
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         if isinstance(event.item, TorrentListItem):
@@ -410,13 +807,20 @@ class SelectorScreen(Screen[None]):
         await self._populate()
 
     async def action_downloads(self) -> None:
-        await self._change_directory(Path.home() / "Downloads")
+        downloads = Path.home() / "Downloads"
+        if not downloads.is_dir():
+            self._set_path_feedback("Pasta ~/Downloads não encontrada.")
+            return
+        await self._change_directory(downloads)
 
     async def action_current(self) -> None:
         await self._change_directory(Path.cwd())
 
     def action_focus_search(self) -> None:
         self.query_one("#search", Input).focus()
+
+    def action_focus_path(self) -> None:
+        self.query_one("#path-input", PathInput).focus()
 
     def action_blur_search(self) -> None:
         self.query_one("#file-list", ListView).focus()
@@ -427,7 +831,15 @@ class SelectorScreen(Screen[None]):
     def action_quit(self) -> None:
         self.app.exit(0)
 
+    def _focus_preferred(self) -> None:
+        if self._entries:
+            self.query_one("#file-list", ListView).focus()
+        else:
+            self.query_one("#path-input", PathInput).focus()
+
     def _directory_title(self) -> str:
+        if len(self._roots) > 1:
+            return "DISCOVERY - PASTA ATUAL + DOWNLOADS"
         name = self._directory.name or str(self._directory)
         return f"FILE EXPLORER - {name.upper()}"
 
@@ -439,21 +851,7 @@ class SelectorScreen(Screen[None]):
             banner.update(COMPACT_BANNER)
 
     def _scan_directory(self) -> list[tuple[Path, float, float]]:
-        entries: list[tuple[Path, float, float]] = []
-        try:
-            candidates = list(self._directory.iterdir())
-        except OSError:
-            return entries
-        for candidate in candidates:
-            try:
-                if not candidate.is_file() or candidate.suffix.lower() != ".torrent":
-                    continue
-                stat = candidate.stat()
-            except OSError:
-                continue
-            entries.append((candidate, stat.st_size / 1024, stat.st_mtime))
-        entries.sort(key=lambda item: item[2], reverse=True)
-        return entries
+        return discover_torrents(self._roots)
 
     async def _populate(self, query: str | None = None) -> None:
         if query is None:
@@ -472,6 +870,54 @@ class SelectorScreen(Screen[None]):
         list_view.index = 0 if shown else None
         self._update_header(shown)
         self._update_selected_card(list_view.highlighted_child)
+        self._update_empty_state(shown)
+
+    def _update_empty_state(self, shown: int) -> None:
+        empty_state = self.query_one("#empty-state", Static)
+        if shown:
+            empty_state.add_class("hidden")
+            return
+        message = (
+            EMPTY_FILTER_MESSAGE if self._entries else EMPTY_DISCOVERY_MESSAGE
+        )
+        empty_state.update(Text(message, style=f"bold {RESULT_MUTED}"))
+        empty_state.remove_class("hidden")
+
+    def _set_path_feedback(self, message: str) -> None:
+        feedback = self.query_one("#path-feedback", Static)
+        if not message:
+            feedback.update("")
+            feedback.add_class("hidden")
+            return
+        feedback.update(Text(message, style=f"bold {RESULT_RED}"))
+        feedback.remove_class("hidden")
+
+    async def _submit_path(self, value: str) -> None:
+        raw = value.strip()
+        if len(raw) >= 2 and raw[0] == raw[-1] and raw[0] in {'"', "'"}:
+            raw = raw[1:-1].strip()
+        if not raw:
+            self._set_path_feedback("Informe o caminho de um arquivo .torrent.")
+            return
+
+        candidate = Path(raw).expanduser()
+        try:
+            is_file = candidate.is_file()
+            is_dir = candidate.is_dir()
+        except OSError:
+            is_file = False
+            is_dir = False
+
+        if is_file:
+            self._set_path_feedback("")
+            self._open_result(candidate)
+            return
+        if is_dir:
+            self._set_path_feedback("")
+            self.query_one("#path-input", Input).value = ""
+            await self._change_directory(candidate)
+            return
+        self._set_path_feedback(f"Caminho não encontrado: {raw}")
 
     def _update_header(self, shown: int) -> None:
         directory_label = self.query_one("#directory", Static)
@@ -520,9 +966,10 @@ class SelectorScreen(Screen[None]):
         if not directory.is_dir():
             return
         self._directory = directory
+        self._roots = [directory]
         self.query_one("#search", Input).value = ""
         await self._populate("")
-        self.query_one("#file-list", ListView).focus()
+        self._focus_preferred()
 
 
 class ResultScreen(Screen[None]):
@@ -552,6 +999,11 @@ class ResultScreen(Screen[None]):
     def compose(self) -> ComposeResult:
         with VerticalScroll(id="result-scroll"):
             yield Static(
+                _build_verdict_renderable(self.report),
+                id="result-verdict",
+                markup=False,
+            )
+            yield Static(
                 _build_info_renderable(self.report),
                 id="result-info",
                 markup=False,
@@ -574,6 +1026,9 @@ class ResultScreen(Screen[None]):
         yield Footer(show_command_palette=False)
 
     def _refresh_widgets(self) -> None:
+        self.query_one("#result-verdict", Static).update(
+            _build_verdict_renderable(self.report)
+        )
         self.query_one("#result-info", Static).update(
             _build_info_renderable(self.report)
         )
@@ -617,6 +1072,11 @@ class TorrscanApp(App[int]):
     ) -> None:
         super().__init__()
         self._start_dir = _resolve_start_dir(start_dir)
+        self._discovery_roots = (
+            _unique_roots([self._start_dir])
+            if start_dir is not None
+            else _discovery_roots(None)
+        )
         self._mode = mode
         self._max_bytes = max_bytes
 
@@ -624,6 +1084,7 @@ class TorrscanApp(App[int]):
         self.push_screen(
             SelectorScreen(
                 self._start_dir,
+                discovery_roots=self._discovery_roots,
                 mode=self._mode,
                 max_bytes=self._max_bytes,
             )

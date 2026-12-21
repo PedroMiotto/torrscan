@@ -18,6 +18,7 @@ ResultScreen {
     background: #050705;
 }
 
+#result-verdict,
 #result-info,
 #result-security,
 #result-findings,
@@ -58,7 +59,8 @@ ResultScreen {
     color: #758075;
 }
 
-#search-bar {
+#search-bar,
+#path-bar {
     height: 3;
     padding: 0;
     margin: 0 1;
@@ -66,7 +68,8 @@ ResultScreen {
     border: round #168A32;
 }
 
-#search-prompt {
+#search-prompt,
+#path-prompt {
     color: #39FF14;
     width: auto;
     height: 1;
@@ -74,7 +77,8 @@ ResultScreen {
     content-align: left middle;
 }
 
-#search {
+#search,
+#path-input {
     background: #050705;
     color: #D0D8D0;
     border: none;
@@ -83,9 +87,31 @@ ResultScreen {
     width: 1fr;
 }
 
-#search:focus {
+#search:focus,
+#path-input:focus {
     background: #050705;
     color: #39FF14;
+}
+
+#path-feedback {
+    height: auto;
+    margin: 0 2;
+    color: #FF3030;
+}
+
+#empty-state {
+    height: auto;
+    min-height: 3;
+    margin: 1 1 0 1;
+    padding: 1 2;
+    color: #758075;
+    border: round #168A32;
+    text-align: center;
+    content-align: center middle;
+}
+
+.hidden {
+    display: none;
 }
 
 #file-list {
