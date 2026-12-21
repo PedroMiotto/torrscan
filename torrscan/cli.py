@@ -55,8 +55,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "abre a interface interativa para escolher um .torrent "
-            "(padrão quando nenhum caminho é informado; requer extra 'tui' "
-            "e terminal interativo)"
+            "(padrão quando nenhum caminho é informado; requer terminal "
+            "interativo)"
         ),
     )
     parser.add_argument(
@@ -134,7 +134,7 @@ def _launch_tui(
     except ImportError as exc:
         raise RuntimeError(
             "TUI indisponível: pacote 'textual' não instalado "
-            "(instale com: pip install 'torrscan[tui]')."
+            "(instale com: pip install torrscan)."
         ) from exc
     return run_tui(start_dir, mode=mode, max_bytes=max_bytes)
 
