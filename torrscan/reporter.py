@@ -16,28 +16,32 @@ from rich.text import Text
 from torrscan import __version__
 from torrscan.models import Finding, IntelReport, ScanReport, TorrentMeta
 
+BORDER_GREEN = "#168A32"
+TITLE_GREEN = "#39FF14"
+ERROR_RED = "#FF3030"
+
 RISK_BADGE_STYLES: dict[str, str] = {
-    "SEGURO": "bold black on green",
-    "ATENÇÃO": "bold white on red",
-    "ALTO_RISCO": "bold white on red",
+    "SEGURO": f"bold {TITLE_GREEN}",
+    "ATENÇÃO": f"bold {ERROR_RED}",
+    "ALTO_RISCO": f"bold {ERROR_RED}",
 }
 
 RISK_TEXT_STYLES: dict[str, str] = {
-    "SEGURO": "bold green",
-    "ATENÇÃO": "bold red",
-    "ALTO_RISCO": "bold red",
+    "SEGURO": f"bold {TITLE_GREEN}",
+    "ATENÇÃO": f"bold {ERROR_RED}",
+    "ALTO_RISCO": f"bold {ERROR_RED}",
 }
 
-RISK_BORDER_STYLES: dict[str, str] = {
-    "SEGURO": "green",
-    "ATENÇÃO": "red",
-    "ALTO_RISCO": "red",
+RISK_ACCENT_STYLES: dict[str, str] = {
+    "SEGURO": TITLE_GREEN,
+    "ATENÇÃO": ERROR_RED,
+    "ALTO_RISCO": ERROR_RED,
 }
 
 FINDING_STATES: dict[str, tuple[str, str]] = {
-    "SEGURO": ("ok", "bold green"),
-    "ATENÇÃO": ("alerta", "bold red"),
-    "ALTO_RISCO": ("crítico", "bold red"),
+    "SEGURO": ("ok", f"bold {TITLE_GREEN}"),
+    "ATENÇÃO": ("alerta", f"bold {ERROR_RED}"),
+    "ALTO_RISCO": ("crítico", f"bold {ERROR_RED}"),
 }
 
 PATH_MAX_WIDTH = 34
@@ -52,15 +56,15 @@ MODE_LABELS: dict[str, str] = {
 }
 
 MODE_STYLES: dict[str, tuple[str, str]] = {
-    "offline": ("bold black on green", "bold green"),
-    "strict-offline": ("bold black on green", "bold green"),
+    "offline": (f"bold {TITLE_GREEN}", f"bold {TITLE_GREEN}"),
+    "strict-offline": (f"bold {TITLE_GREEN}", f"bold {TITLE_GREEN}"),
     "vt": ("bold white", "bold white"),
 }
 
 ENGINE_STYLES: dict[str, tuple[str, str]] = {
-    "ok": ("bold black on green", "bold green"),
-    "parcial": ("bold white on red", "bold red"),
-    "erro": ("bold white on red", "bold red"),
+    "ok": (f"bold {TITLE_GREEN}", f"bold {TITLE_GREEN}"),
+    "parcial": (f"bold {ERROR_RED}", f"bold {ERROR_RED}"),
+    "erro": (f"bold {ERROR_RED}", f"bold {ERROR_RED}"),
 }
 
 
@@ -170,7 +174,7 @@ def _truncate_url(url: str, max_length: int) -> str | None:
 
 def risk_badge(risk_level: str) -> Text:
     """Cria o badge colorido do nível de risco."""
-    style = RISK_BADGE_STYLES.get(risk_level, "bold white on red")
+    style = RISK_BADGE_STYLES.get(risk_level, f"bold {ERROR_RED}")
     return Text(f" {risk_level} ", style=style)
 
 
@@ -414,7 +418,7 @@ def _security_assessment_lines(
     *,
     blocks: bool = True,
 ) -> list[Text]:
-    risk_style = RISK_TEXT_STYLES.get(report.risk_level, "bold red")
+    risk_style = RISK_ACCENT_STYLES.get(report.risk_level, ERROR_RED)
     use_blocks = blocks and _supports_unicode_box(console)
     return [
         _kv_line("Score", f"{report.score} / 100", value_style=risk_style),
@@ -471,7 +475,7 @@ def _render_compact_report(
     _render_compact_header(console, mode, engine_state)
 
     console.print()
-    console.print(Text("[ INFORMAÇÕES ]", style="bold white"))
+    console.print(Text("[ INFORMAÇÕES ]", style=f"bold {TITLE_GREEN}"))
     hash_length = len(meta.info_hash)
     if hash_length <= console.width - (LABEL_WIDTH + 2):
         file_lines = _file_information_lines(meta, wrap_hash=True)
@@ -487,8 +491,8 @@ def _render_compact_report(
         console.print(line)
 
     console.print()
-    console.print(Text("[ AVALIAÇÃO DE SEGURANÇA ]", style="bold white"))
-    for line in _security_assessment_lines(report, console, blocks=False):
+    console.print(Text("[ AVALIAÇÃO DE SEGURANÇA ]", style=f"bold {TITLE_GREEN}"))
+    for line in _security_assessment_lines(report, console, blocks=True):
         console.print(line)
 
     if report.intel is not None:
@@ -499,7 +503,7 @@ def _render_compact_report(
     _render_findings(report.findings, console, compact=True)
 
     console.print()
-    console.print(Text("[ RESUMO ]", style="bold white"))
+    console.print(Text("[ RESUMO ]", style=f"bold {TITLE_GREEN}"))
     console.print(Text(_summary_text(report)))
 
 
@@ -527,9 +531,9 @@ def _render_header(console: Console, mode: str, engine_state: str) -> None:
     )
 
     banner = Text.assemble(
-        Text("torrscan", style="bold white"),
+        Text("torrscan", style=f"bold {TITLE_GREEN}"),
         Text(" "),
-        Text(f"v{__version__}", style="bold black on white"),
+        Text(f"v{__version__}", style=f"bold {TITLE_GREEN}"),
     )
     status = Text.assemble(
         _status_line(
@@ -561,8 +565,8 @@ def _render_compact_header(console: Console, mode: str, engine_state: str) -> No
     mode_label = MODE_LABELS.get(mode, mode)
     console.print(
         Text.assemble(
-            Text("torrscan", style="bold white"),
-            Text(f" v{__version__}", style="bold"),
+            Text("torrscan", style=f"bold {TITLE_GREEN}"),
+            Text(f" v{__version__}", style=f"bold {TITLE_GREEN}"),
         )
     )
     console.print(
@@ -590,35 +594,28 @@ def _render_panels(report: ScanReport, meta: TorrentMeta, console: Console) -> N
         )
     file_panel = Panel(
         _join_lines(file_lines),
-        title=Text("INFORMAÇÕES", style="bold white"),
+        title=Text("INFORMAÇÕES", style=f"bold {TITLE_GREEN}"),
         title_align="left",
         box=box_style,
-        border_style="white",
+        border_style=BORDER_GREEN,
         padding=(0, 1),
         expand=True,
     )
 
-    border_style = RISK_BORDER_STYLES.get(report.risk_level, "red")
-    security_title_style = RISK_TEXT_STYLES.get(report.risk_level, "bold red")
-    security_lines = _security_assessment_lines(report, console)
-    line_count = max(len(file_lines), len(security_lines))
-    file_lines.extend([Text("")] * (line_count - len(file_lines)))
-    security_lines.extend([Text("")] * (line_count - len(security_lines)))
+    security_lines = _security_assessment_lines(report, console, blocks=True)
     security_panel = Panel(
         _join_lines(security_lines),
-        title=Text("AVALIAÇÃO DE SEGURANÇA", style=security_title_style),
+        title=Text("AVALIAÇÃO DE SEGURANÇA", style=f"bold {TITLE_GREEN}"),
         title_align="left",
         box=box_style,
-        border_style=border_style,
+        border_style=BORDER_GREEN,
         padding=(0, 1),
         expand=True,
     )
 
-    grid = Table.grid(expand=True, padding=(0, 1), pad_edge=False)
-    grid.add_column(ratio=3)
-    grid.add_column(ratio=2)
-    grid.add_row(file_panel, security_panel)
-    console.print(grid)
+    console.print(file_panel)
+    console.print()
+    console.print(security_panel)
 
 
 def _render_intel(intel: IntelReport, console: Console, *, compact: bool) -> None:
@@ -637,7 +634,7 @@ def _render_intel(intel: IntelReport, console: Console, *, compact: bool) -> Non
         lines.append(Text(f"  aviso: {warning}", style="bold red"))
 
     if compact:
-        console.print(Text("[ INTEL EXTERNA ]", style="bold white"))
+        console.print(Text("[ INTEL EXTERNA ]", style=f"bold {TITLE_GREEN}"))
         for line in lines:
             console.print(line)
         return
@@ -645,10 +642,10 @@ def _render_intel(intel: IntelReport, console: Console, *, compact: bool) -> Non
     console.print(
         Panel(
             _join_lines(lines),
-            title=Text("INTEL EXTERNA", style="bold white"),
+            title=Text("INTEL EXTERNA", style=f"bold {TITLE_GREEN}"),
             title_align="left",
             box=_panel_box(console),
-            border_style="white",
+            border_style=BORDER_GREEN,
             padding=(0, 1),
             expand=True,
         )
@@ -669,11 +666,11 @@ def _render_findings(
     if not findings:
         console.print(
             Panel(
-                Text("Nenhum achado suspeito.", style="green"),
-                title=Text("ACHADOS", style="bold white"),
+                Text("Nenhum achado suspeito.", style=f"bold {TITLE_GREEN}"),
+                title=Text("ACHADOS", style=f"bold {TITLE_GREEN}"),
                 title_align="left",
                 box=box_style,
-                border_style="white",
+                border_style=BORDER_GREEN,
                 padding=(0, 1),
                 expand=True,
             )
@@ -691,7 +688,7 @@ def _render_findings(
         pad_edge=False,
         expand=True,
         padding=(0, 1),
-        header_style="bold white",
+        header_style=f"bold {TITLE_GREEN}",
     )
     table.add_column("Risco", no_wrap=True)
     table.add_column("Regra", no_wrap=True, overflow="ellipsis")
@@ -726,10 +723,10 @@ def _render_findings(
     console.print(
         Panel(
             table,
-            title=Text("ACHADOS", style="bold white"),
+            title=Text("ACHADOS", style=f"bold {TITLE_GREEN}"),
             title_align="left",
             box=box_style,
-            border_style="white",
+            border_style=BORDER_GREEN,
             padding=(0, 1),
             expand=True,
         )
@@ -740,9 +737,9 @@ def _render_findings_compact(
     findings: tuple[Finding, ...],
     console: Console,
 ) -> None:
-    console.print(Text("[ ACHADOS ]", style="bold white"))
+    console.print(Text("[ ACHADOS ]", style=f"bold {TITLE_GREEN}"))
     if not findings:
-        console.print(Text("  Nenhum achado suspeito.", style="green"))
+        console.print(Text("  Nenhum achado suspeito.", style=f"bold {TITLE_GREEN}"))
         return
 
     target_max = max(12, console.width - 10)
@@ -805,10 +802,10 @@ def _render_summary_panel(report: ScanReport, console: Console) -> None:
     console.print(
         Panel(
             Text(_summary_text(report)),
-            title=Text("RESUMO", style="bold white"),
+            title=Text("RESUMO", style=f"bold {TITLE_GREEN}"),
             title_align="left",
             box=_panel_box(console),
-            border_style="white",
+            border_style=BORDER_GREEN,
             padding=(0, 1),
             expand=True,
         )
@@ -824,13 +821,13 @@ def _render_error(
     if _use_compact_layout(console):
         _render_compact_header(console, mode, engine_state)
         console.print()
-        console.print(Text("[ ERRO ]", style="bold red"))
+        console.print(Text("[ ERRO ]", style=f"bold {ERROR_RED}"))
         console.print(_kv_line("Arquivo", report.torrent_path or "-"))
         console.print(
             _kv_line(
                 "Erro",
                 report.error or "metadados indisponíveis",
-                value_style="bold red",
+                value_style=f"bold {ERROR_RED}",
             )
         )
     else:
@@ -840,16 +837,16 @@ def _render_error(
             _kv_line(
                 "Erro",
                 report.error or "metadados indisponíveis",
-                value_style="bold red",
+                value_style=f"bold {ERROR_RED}",
             ),
         ]
         console.print(
             Panel(
                 _join_lines(lines),
-                title=Text("ERRO", style="bold red"),
+                title=Text("ERRO", style=f"bold {ERROR_RED}"),
                 title_align="left",
                 box=_panel_box(console),
-                border_style="red",
+                border_style=ERROR_RED,
                 padding=(0, 1),
                 expand=True,
             )
@@ -857,7 +854,7 @@ def _render_error(
 
     console.print(
         Text.assemble(
-            Text(" ERRO ", style="bold white on red"),
+            Text(" ERRO ", style=f"bold {ERROR_RED}"),
             "  ",
             Text(f"exit {report.exit_code}", style="dim"),
         )

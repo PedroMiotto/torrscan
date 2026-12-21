@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import bencodepy
 
-from torrscan import __version__
+from torrscan import __version__, cli
 from torrscan.cli import main
 
 PIECES = b"\x00" * 20
@@ -289,3 +290,110 @@ def test_markup_in_path_is_not_interpreted(tmp_path: Path, capsys) -> None:
 
     assert code == 2
     assert "[red]evil.exe" in out
+
+
+def test_tui_without_tty_falls_back_without_crash(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(cli, "_is_interactive_tty", lambda: False)
+
+    code = main(["--tui"])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert "TTY" in captured.err
+
+
+def test_tui_without_textual_falls_back_without_crash(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_is_interactive_tty", lambda: True)
+    monkeypatch.setitem(sys.modules, "torrscan.tui", None)
+
+    code = main(["--tui"])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert "textual" in captured.err
+
+
+def test_tui_with_path_without_tty_scans_cli_fallback(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_is_interactive_tty", lambda: False)
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    code = main([str(path), "--tui"])
+    captured = capsys.readouterr()
+
+    assert code == 0
+    assert "filme.mkv" in captured.out
+    assert "SEGURO" in captured.out
+
+
+def test_tui_with_json_preserves_json_output(
+    tmp_path: Path, monkeypatch, capsys
+) -> None:
+    def _fail_tui(*_args, **_kwargs):
+        raise AssertionError("TUI não deveria abrir no modo --json")
+
+    monkeypatch.setattr(cli, "_launch_tui", _fail_tui)
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    code = main([str(path), "--json", "--tui"])
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert payload["ok"] is True
+    assert payload["risk_level"] == "SEGURO"
+
+
+def test_tui_with_json_without_path_is_usage_error(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_launch_tui", lambda *_a, **_k: None)
+
+    code = main(["--tui", "--json"])
+    captured = capsys.readouterr()
+
+    assert code == 3
+    assert captured.err.strip()
+
+
+def test_tui_selected_path_exit_code_is_propagated(
+    monkeypatch, capsys
+) -> None:
+    monkeypatch.setattr(cli, "_launch_tui", lambda *_a, **_k: 2)
+
+    code = main(["--tui"])
+    captured = capsys.readouterr()
+
+    assert code == 2
+    assert captured.out == ""
+
+
+def test_help_mentions_tui(capsys) -> None:
+    code = main(["--help"])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "--tui" in out
+
+
+def test_text_output_has_report_blocks_in_order(
+    tmp_path: Path, capsys
+) -> None:
+    path = _write(tmp_path, "safe.torrent", _safe_torrent())
+
+    code = main([str(path)])
+    out = capsys.readouterr().out
+
+    assert code == 0
+    positions = [
+        out.index(title)
+        for title in (
+            "INFORMAÇÕES",
+            "AVALIAÇÃO DE SEGURANÇA",
+            "ACHADOS",
+            "RESUMO",
+        )
+    ]
+    assert positions == sorted(positions)
