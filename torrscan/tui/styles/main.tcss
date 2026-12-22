@@ -1,12 +1,12 @@
 SelectorScreen {
-    background: #050705;
+    background: ansi_default;
     color: #D0D8D0;
 }
 
 ResultScreen {
-    background: #050705;
+    background: ansi_default;
     color: #D0D8D0;
-    scrollbar-background: #050705;
+    scrollbar-background: ansi_default;
     scrollbar-color: #168A32;
     scrollbar-color-hover: #39FF14;
     scrollbar-color-active: #39FF14;
@@ -15,7 +15,7 @@ ResultScreen {
 #result-scroll {
     height: 1fr;
     padding: 0 1;
-    background: #050705;
+    background: transparent;
 }
 
 #result-verdict,
@@ -64,7 +64,7 @@ ResultScreen {
     height: 3;
     padding: 0;
     margin: 0 1;
-    background: #050705;
+    background: transparent;
     border: round #168A32;
 }
 
@@ -79,7 +79,7 @@ ResultScreen {
 
 #search,
 #path-input {
-    background: #050705;
+    background: transparent;
     color: #D0D8D0;
     border: none;
     height: 1;
@@ -89,7 +89,7 @@ ResultScreen {
 
 #search:focus,
 #path-input:focus {
-    background: #050705;
+    background: transparent;
     color: #39FF14;
 }
 
@@ -115,7 +115,7 @@ ResultScreen {
 }
 
 #file-list {
-    background: #050705;
+    background: transparent;
     border: round #168A32;
     height: auto;
     min-height: 3;
@@ -172,7 +172,7 @@ TorrentListItem.-highlight .item-size {
     width: 1fr;
     height: auto;
     padding: 0 1;
-    background: #050705;
+    background: transparent;
     border: round #168A32;
 }
 
@@ -204,16 +204,16 @@ TorrentListItem.-highlight .item-size {
 }
 
 Footer {
-    background: #050705;
+    background: transparent;
     color: #758075;
 }
 
 Footer > .footer--key {
-    background: #050705;
+    background: transparent;
     color: #39FF14;
 }
 
 Footer > .footer--description {
-    background: #050705;
+    background: transparent;
     color: #758075;
 }

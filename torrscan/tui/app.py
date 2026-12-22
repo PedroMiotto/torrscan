@@ -24,11 +24,12 @@ from torrscan.models import ERROR_EXIT_CODE, ScanReport
 from torrscan.parser import TorrentParseError, parse_torrent_file
 from torrscan.rules import DISK_IMAGE_EXTENSIONS, report_from_findings, scan_meta
 
-SLANT_BANNER = r"""  ______    ____      ____      ____      _____     ______      ___    _   __
- /_  __/   / __ \    / __ \    / __ \    / ___/    / ____/     /   |  | \ | /
-  / /     / /  \ \  / /_/ /   / /_/ /    \___ \   / /         / /| |  |  \|/
- / /      \ \__/ /  / _, _/   / _, _/     ___) |  / /___     / ___ |  | |\  |
-/_/        \____/   /_/ |_|   /_/ |_|    |____/   \____/    /_/  |_|  |_| \_|"""
+SLANT_BANNER = r"""████████╗ ██████╗ ██████╗ ██████╗ ███████╗ ██████╗ █████╗ ███╗   ██╗
+╚══██╔══╝██╔═══██╗██╔══██╗██╔══██╗██╔════╝██╔════╝██╔══██╗████╗  ██║
+   ██║   ██║   ██║██████╔╝██████╔╝███████╗██║     ███████║██╔██╗ ██║
+   ██║   ██║   ██║██╔══██╗██╔══██╗╚════██║██║     ██╔══██║██║╚██╗██║
+   ██║   ╚██████╔╝██║  ██║██║  ██║███████║╚██████╗██║  ██║██║ ╚████║
+   ╚═╝    ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝"""
 
 COMPACT_BANNER = (
     "[#39FF14]TORRSCAN[/]\n"
@@ -38,7 +39,6 @@ COMPACT_BANNER = (
 
 BANNER_MIN_WIDTH = 100
 
-RESULT_BACKGROUND = "#050705"
 RESULT_TEXT = "#D0D8D0"
 RESULT_MUTED = "#758075"
 RESULT_GREEN = "#39FF14"
@@ -560,7 +560,9 @@ def _build_security_renderable(report: ScanReport) -> Panel:
 
     risk_style = RESULT_RISK_ACCENTS.get(report.risk_level, RESULT_RED)
     lines = [
-        reporter._kv_line("Score", f"{report.score} / 100", value_style=f"bold {risk_style}"),
+        reporter._kv_line(
+            "Score", f"{report.score} / 100", value_style=f"bold {risk_style}"
+        ),
         Text.assemble(
             reporter._label("Barra"),
             Text("  "),
@@ -574,7 +576,9 @@ def _build_security_renderable(report: ScanReport) -> Panel:
             Text("  "),
             _risk_badge(report.risk_level),
         ),
-        reporter._kv_line("Exit", str(report.exit_code), value_style=f"bold {RESULT_TEXT}"),
+        reporter._kv_line(
+            "Exit", str(report.exit_code), value_style=f"bold {RESULT_TEXT}"
+        ),
     ]
     return _panel(_join_lines(lines), "AVALIAÇÃO DE SEGURANÇA")
 
@@ -877,9 +881,7 @@ class SelectorScreen(Screen[None]):
         if shown:
             empty_state.add_class("hidden")
             return
-        message = (
-            EMPTY_FILTER_MESSAGE if self._entries else EMPTY_DISCOVERY_MESSAGE
-        )
+        message = EMPTY_FILTER_MESSAGE if self._entries else EMPTY_DISCOVERY_MESSAGE
         empty_state.update(Text(message, style=f"bold {RESULT_MUTED}"))
         empty_state.remove_class("hidden")
 
@@ -1070,7 +1072,7 @@ class TorrscanApp(App[int]):
         mode: str = "strict-offline",
         max_bytes: int = DEFAULT_MAX_SIZE,
     ) -> None:
-        super().__init__()
+        super().__init__(ansi_color=True)
         self._start_dir = _resolve_start_dir(start_dir)
         self._discovery_roots = (
             _unique_roots([self._start_dir])
