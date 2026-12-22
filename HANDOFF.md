@@ -26,6 +26,32 @@
   metadados do bloco de veredito; fallbacks sem TTY e flags da CLI seguem
   cobertos pela suíte existente.
 
+## Etapa 3 da v0.4.0
+
+- `.github/workflows/release-windows.yml`: disparado por tags `v*` e
+  `workflow_dispatch` (input opcional `tag`), compila `dist/torrscan.exe`
+  autossuficiente no Windows com PyInstaller, embutindo `textual`, `rich`,
+  `bencodepy`, a TUI (`torrscan.tui`) e o tema
+  `torrscan/tui/styles/main.tcss`.
+- Smoke test antes da publicação: executa `torrscan.exe --help` (confirma
+  `--json`, `--strict-offline` e `--vt`), escaneia um `.torrent` offline com
+  `--json` e `--strict-offline` (exit code `0`) e valida exit code `3` para
+  arquivo inexistente.
+- Checksum SHA-256 gerado no formato `sha256sum` em
+  `dist/torrscan.exe.sha256` e anexado à GitHub Release junto com
+  `torrscan.exe`. `--json`, `--strict-offline`, `--vt` e exit codes `0`-`3`
+  permanecem inalterados no binário congelado.
+- Artefato esperado na release **v0.4.0** (Windows x64):
+  - `torrscan.exe` — executável autocontido, sem necessidade de Python.
+  - `torrscan.exe.sha256` — contém `<sha256>  torrscan.exe`; o valor também
+    aparece no corpo da release e deve ser usado como `InstallerSha256`.
+- Identificador winget: **`torrscan.torrscan`**.
+  - `InstallerUrl`: URL do asset `torrscan.exe` da release `v0.4.0`.
+  - `InstallerSha256`: extrair de `torrscan.exe.sha256` publicado na mesma
+    release (o hash só é conhecido após o build do workflow; não reutilizar
+    hashes de builds locais).
+  - `Architecture`: `x64`; `InstallerType`: `exe`/`portable`.
+
 ## Estado atual
 
 Release **v0.3.0** publicado com a TUI interativa integrada e a TUI como
